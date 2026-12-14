@@ -40,13 +40,23 @@
 
 详细步骤、排查方法、已知问题都在 [app/README.md](app/README.md)。
 
+仓库地址：https://github.com/Zoryo-HY/quiet-ledger
+
 ## 更新怎么走
 
 App 里「设置 → 关于 → 检查更新」会读这个仓库的 Releases。
 
 发现新版本时自动下载，然后弹出系统安装界面，点一下「安装」覆盖旧版，数据不丢。安卓不允许普通应用静默装自己，这一步省不掉。
 
-发版流程：改 `app/build.ps1` 里的 `$ver` → 打包 → 在 GitHub 建一个带 `v版本号` 标签的 Release，把 APK 传上去。
+发版流程：一条命令
+
+```
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\release.ps1 -Ver 1.1
+```
+
+它会编译、提交、打标签、推送、发布 Release 并上传 APK。手机上打开 App 点「检查更新」就能拿到。
+
+版本号必须往上走，否则 App 不认为是新版本，不会提示更新。
 
 签名密钥在 `app/keystore/`（已排除在仓库外）。**换机器或换密钥会导致新包盖不上旧包**，只能卸载重装，务必把这把密钥另外备份好。
 

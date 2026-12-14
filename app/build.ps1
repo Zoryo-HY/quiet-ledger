@@ -1,11 +1,15 @@
+param([string]$Ver = "1.0")
+
 # QuietLedger build script (ASCII only, safe for Windows PowerShell 5.1 / pwsh 7)
-# Usage:  ./build.ps1     optional env: ANDROID_SDK_ROOT, JAVA_HOME
+# Usage:  ./build.ps1              build 1.0
+#         ./build.ps1 -Ver 1.1     build a new version
+# optional env: ANDROID_SDK_ROOT, JAVA_HOME
 
 $ErrorActionPreference = "Stop"
 
 $proj = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = "C:\Users\24644\AndroidDev"
-$ver = "1.0"
+$ver = $Ver
 $vp = $ver.Split('.')
 $vcode = [int]$vp[0] * 10000 + [int]$vp[1] * 100
 if ($vp.Length -gt 2) { $vcode = $vcode + [int]$vp[2] }
