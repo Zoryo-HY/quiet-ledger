@@ -63,6 +63,23 @@
 
 **现状说明**：配色集中在 `res/values/colors.xml` 和 `bg_header` / `bg_pill` / `bg_warning` 等少数 drawable 上，换肤本身成本不高；真正的工作量在逐页调字号、间距和层级。
 
+### 4. 深色 / 浅色模式
+
+**要做的**：
+
+- 两套配色，都能看：浅色不用纯白底，深色不用纯黑底
+- 切换三态：跟随系统 / 固定浅色 / 固定深色，默认跟随
+- 切换后立刻生效，不用杀进程
+- 状态栏图标颜色、底部导航、图表条、分类图标底色跟着变
+
+**技术盘点（这块比看起来费劲）**：
+
+- 现在用的是纯框架主题 `Theme.Material.Light.NoActionBar`，没有 AppCompat，所以 `AppCompatDelegate.setDefaultNightMode` 用不了；`UiModeManager.setApplicationNightMode` 要 API 31，而最低支持 26。三态手动切换得自己做：按偏好给每个 Activity `setTheme()` 选主题，再 `recreate()`
+- 真正的成本在**颜色硬编码**：布局里散着一堆 `#CCFFFFFF`、`#B8D9CC`、`#FF7A6A3F` 这类直接写的十六进制，还有 `Rules.java` 里分类图标的底色/字色、以及 `bg_bar_*.xml` 里写死的色值。深色模式前必须先把它们全部抽成 `@color` 资源，再加一份 `values-night/`
+- 「跟随系统」在 Android 10+ 由系统直接切 night 资源，反而是最省事的那一档
+
+**顺序建议**：跟第 3 项 UI 换肤一起做。先把色板抽干净（换肤本来也要做），再补夜间色板，边际成本比单独做低很多。
+
 ---
 
 ## 已记录，不进 v1.5
