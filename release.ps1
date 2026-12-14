@@ -19,6 +19,16 @@ if (-not (Test-Path $gh)) { throw "gh not found: $gh" }
 if (-not (Test-Path $git)) { throw "git not found: $git" }
 if ($Notes -eq "") { $Notes = "QuietLedger v$Ver" }
 
+# 更新日志必须已经写好本版段落，否则不发版。文件名含中文，所以按内容找，不写死路径。
+$md = Get-ChildItem -LiteralPath $root -Filter "*.md" -File
+$entry = $md | Where-Object {
+    (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8) -match ("### v" + [regex]::Escape($Ver))
+}
+if (-not $entry) {
+    throw "changelog entry '### v$Ver' is missing. Add it before releasing."
+}
+Write-Host ("changelog: " + ($entry.Name -join ", "))
+
 Write-Host "[1/5] build v$Ver"
 & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $app "build.ps1") -Ver $Ver
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
