@@ -34,7 +34,7 @@ public final class Export {
         int n = 0;
         if (csv) {
             // BOM，不然 Excel / WPS 打开中文是乱码
-            sb.append('\uFEFF').append("时间,类型,金额,渠道,商户,分类\n");
+            sb.append('\uFEFF').append("时间,类型,金额,渠道,商户,分类,备注\n");
         } else {
             sb.append("{\n  \"app\": \"无感记账\",\n  \"exported_at\": \"")
                     .append(STAMP.format(new Date())).append("\",\n  \"records\": [\n");
@@ -48,6 +48,7 @@ public final class Export {
                 if (merchant == null) merchant = "";
                 String category = c.getString(5);
                 int kind = c.getInt(6);
+                int suspect = c.getInt(7);
                 String amount = String.format(Locale.CHINA, "%.2f", cents / 100.0);
                 String time = STAMP.format(new Date(ts));
 
@@ -57,7 +58,8 @@ public final class Export {
                             .append(amount).append(',')
                             .append(q(channel == null ? "" : channel)).append(',')
                             .append(q(merchant)).append(',')
-                            .append(q(category == null ? "" : category)).append('\n');
+                            .append(q(category == null ? "" : category)).append(',')
+                            .append(suspect == 1 ? "疑似重复" : "").append('\n');
                 } else {
                     if (n > 0) sb.append(",\n");
                     sb.append("    {\"time\": \"").append(js(time))
@@ -65,7 +67,8 @@ public final class Export {
                             .append(", \"channel\": \"").append(js(channel == null ? "" : channel))
                             .append("\", \"merchant\": \"").append(js(merchant))
                             .append("\", \"category\": \"").append(js(category == null ? "" : category))
-                            .append("\", \"kind\": ").append(kind).append('}');
+                            .append("\", \"kind\": ").append(kind)
+                            .append(", \"suspect\": ").append(suspect == 1).append('}');
                 }
                 n++;
             }

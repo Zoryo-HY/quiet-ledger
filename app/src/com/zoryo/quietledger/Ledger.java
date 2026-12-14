@@ -19,8 +19,10 @@ import java.util.Map;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 2;
+    private static final int DB_VER = 3;
     private static final long DEDUP_WINDOW_MS = 180000L; // 三分钟内同渠道同金额视为同一笔
+    private static final long CROSS_WINDOW_MS = 60000L;  // 一分钟内跨渠道同金额，标成疑似重复
+    private static final int PROBE_KEEP = 200;           // 自检日志只留最近 200 条
 
     private static Ledger instance;
 
@@ -70,11 +72,13 @@ public class Ledger extends SQLiteOpenHelper {
                 "channel TEXT," +
                 "merchant TEXT," +
                 "category TEXT," +
-                "kind INTEGER NOT NULL DEFAULT 0)");
+                "kind INTEGER NOT NULL DEFAULT 0," +
+                "suspect INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX idx_ts ON txn(ts)");
         db.execSQL("CREATE INDEX idx_dedup ON txn(cents, channel, ts)");
         db.execSQL("CREATE INDEX idx_cat ON txn(category, ts)");
         createLearn(db);
+        createProbe(db);
     }
 
     @Override
@@ -85,6 +89,10 @@ public class Ledger extends SQLiteOpenHelper {
             // 老的「餐饮」统一改叫「吃饭」，和新的分类名对齐
             db.execSQL("UPDATE txn SET category='吃饭' WHERE category='餐饮'");
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE txn ADD COLUMN suspect INTEGER NOT NULL DEFAULT 0");
+            createProbe(db);
+        }
     }
 
     private void createLearn(SQLiteDatabase db) {
@@ -93,12 +101,25 @@ public class Ledger extends SQLiteOpenHelper {
                 "category TEXT NOT NULL)");
     }
 
+    private void createProbe(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS probe (" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "ts INTEGER NOT NULL," +
+                "channel TEXT," +
+                "cents INTEGER NOT NULL DEFAULT 0," +
+                "merchant TEXT," +
+                "category TEXT," +
+                "ok INTEGER NOT NULL DEFAULT 0," +
+                "reason TEXT," +
+                "raw TEXT)");
+    }
+
     /**
      * @param kind 0 消费，1 资金往来（转账、还款、退款等，不计入支出）
-     * @return true 表示真的记了一笔，false 表示判定为重复或无效而跳过
+     * @return 0 判定为重复而跳过；1 正常记账；2 记了但疑似跨渠道重复
      */
-    public synchronized boolean add(long ts, int cents, String channel, String merchant, String category, int kind) {
-        if (cents <= 0) return false;
+    public synchronized int add(long ts, int cents, String channel, String merchant, String category, int kind) {
+        if (cents <= 0) return 0;
         SQLiteDatabase db = getWritableDatabase();
 
         Cursor c = db.rawQuery(
@@ -106,7 +127,15 @@ public class Ledger extends SQLiteOpenHelper {
                 new String[]{String.valueOf(cents), channel, String.valueOf(ts - DEDUP_WINDOW_MS), String.valueOf(ts + DEDUP_WINDOW_MS)});
         boolean dup = c.moveToFirst();
         c.close();
-        if (dup) return false;
+        if (dup) return 0;
+
+        // 同金额、一分钟内、来自别的渠道：多半是支付宝和银行各弹了一条。先不合并，只做标记
+        int suspect = 0;
+        Cursor c2 = db.rawQuery(
+                "SELECT _id FROM txn WHERE cents=? AND channel IS NOT ? AND ts BETWEEN ? AND ? LIMIT 1",
+                new String[]{String.valueOf(cents), channel, String.valueOf(ts - CROSS_WINDOW_MS), String.valueOf(ts + CROSS_WINDOW_MS)});
+        if (c2.moveToFirst()) suspect = 1;
+        c2.close();
 
         ContentValues v = new ContentValues();
         v.put("ts", ts);
@@ -115,7 +144,9 @@ public class Ledger extends SQLiteOpenHelper {
         v.put("merchant", Crypto.encrypt(merchant));
         v.put("category", category);
         v.put("kind", kind);
-        return db.insert("txn", null, v) > 0;
+        v.put("suspect", suspect);
+        if (db.insert("txn", null, v) <= 0) return 0;
+        return suspect == 1 ? 2 : 1;
     }
 
     public long sumCents(long fromTs, long toTs) {
@@ -150,8 +181,109 @@ public class Ledger extends SQLiteOpenHelper {
     public Cursor recent(int limit) {
         SQLiteDatabase db = getReadableDatabase();
         return db.rawQuery(
-                "SELECT _id, ts, cents, channel, merchant, category, kind FROM txn ORDER BY ts DESC LIMIT ?",
+                "SELECT _id, ts, cents, channel, merchant, category, kind, suspect FROM txn ORDER BY ts DESC LIMIT ?",
                 new String[]{String.valueOf(limit)});
+    }
+
+    /** 自检日志的一条：抓到了什么、成没成 */
+    public static final class Probe {
+        public final long ts;
+        public final String channel;
+        public final int cents;
+        public final String merchant;
+        public final String category;
+        public final boolean ok;
+        public final String reason;
+        public final String raw;
+
+        Probe(long ts, String channel, int cents, String merchant, String category, boolean ok, String reason, String raw) {
+            this.ts = ts;
+            this.channel = channel;
+            this.cents = cents;
+            this.merchant = merchant;
+            this.category = category;
+            this.ok = ok;
+            this.reason = reason;
+            this.raw = raw;
+        }
+    }
+
+    public void logProbe(long ts, String channel, int cents, String merchant, String category, boolean ok, String reason, String raw) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("ts", ts);
+        v.put("channel", channel);
+        v.put("cents", cents);
+        v.put("merchant", Crypto.encrypt(merchant));
+        v.put("category", category);
+        v.put("ok", ok ? 1 : 0);
+        v.put("reason", reason);
+        String brief = raw == null ? "" : raw.replace('\n', ' ').trim();
+        if (brief.length() > 60) brief = brief.substring(0, 60);
+        v.put("raw", Crypto.encrypt(brief));
+        db.insert("probe", null, v);
+        // 只留最近若干条，别让日志无上限地长
+        db.execSQL("DELETE FROM probe WHERE _id NOT IN (SELECT _id FROM probe ORDER BY _id DESC LIMIT " + PROBE_KEEP + ")");
+    }
+
+    public List<Probe> recentProbes(int limit) {
+        List<Probe> out = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT ts, channel, cents, merchant, category, ok, reason, raw FROM probe ORDER BY _id DESC LIMIT ?",
+                new String[]{String.valueOf(limit)});
+        try {
+            while (c.moveToNext()) {
+                String m = Crypto.decrypt(c.getString(3));
+                String raw = Crypto.decrypt(c.getString(7));
+                out.add(new Probe(c.getLong(0), c.getString(1), c.getInt(2),
+                        m == null ? "" : m, c.getString(4), c.getInt(5) == 1, c.getString(6),
+                        raw == null ? "" : raw));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** 最近一次成功记账的时间，没有则 0 */
+    public long lastCapturedTs() {
+        return scalar("SELECT MAX(ts) FROM probe WHERE ok=1");
+    }
+
+    /** 最近一次收到目标 App 通知的时间 */
+    public long lastNotificationTs() {
+        return scalar("SELECT MAX(ts) FROM probe");
+    }
+
+    /** 今天收到几条通知、其中记成几笔 */
+    public int[] todayCounts(long todayStart) {
+        SQLiteDatabase db = getReadableDatabase();
+        int[] r = new int[]{0, 0};
+        Cursor c = db.rawQuery(
+                "SELECT COUNT(*), SUM(ok) FROM probe WHERE ts>=?",
+                new String[]{String.valueOf(todayStart)});
+        try {
+            if (c.moveToFirst()) {
+                r[0] = c.getInt(0);
+                r[1] = c.isNull(1) ? 0 : c.getInt(1);
+            }
+        } finally {
+            c.close();
+        }
+        return r;
+    }
+
+    private long scalar(String sql) {
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(sql, null);
+        long v = 0;
+        try {
+            if (c.moveToFirst() && !c.isNull(0)) v = c.getLong(0);
+        } finally {
+            c.close();
+        }
+        return v;
     }
 
     /** 按分类汇总，金额从大到小 */
@@ -247,7 +379,9 @@ public class Ledger extends SQLiteOpenHelper {
     }
 
     public void clearAll() {
-        getWritableDatabase().delete("txn", null, null);
-        getWritableDatabase().delete("learn", null, null);
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("txn", null, null);
+        db.delete("learn", null, null);
+        db.delete("probe", null, null);
     }
 }

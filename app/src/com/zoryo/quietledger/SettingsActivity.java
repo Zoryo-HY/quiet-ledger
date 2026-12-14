@@ -2,6 +2,9 @@ package com.zoryo.quietledger;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
@@ -12,12 +15,18 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
 public class SettingsActivity extends Activity {
 
     private static final int REQ_CSV = 1001;
     private static final int REQ_JSON = 1002;
 
-    private TextView chanBadge, dbInfo, verText, verBadge, btnCheck;
+    private TextView chanBadge, dbInfo, verText, verBadge, btnCheck, lastNotif, todayStat;
     private Switch swSecure;
 
     @Override
@@ -31,6 +40,15 @@ public class SettingsActivity extends Activity {
         verText = findViewById(R.id.verText);
         verBadge = findViewById(R.id.verBadge);
         btnCheck = findViewById(R.id.btnCheck);
+        lastNotif = findViewById(R.id.lastNotif);
+        todayStat = findViewById(R.id.todayStat);
+
+        findViewById(R.id.btnProbe).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("最近解析明细")
+                .setMessage(probeText())
+                .setPositiveButton("知道了", null)
+                .show());
+        findViewById(R.id.btnCopyProbe).setOnClickListener(v -> copyProbe());
 
         verText.setText("当前版本 " + Update.versionName(this));
         btnCheck.setOnClickListener(v -> checkUpdate());
@@ -97,6 +115,52 @@ public class SettingsActivity extends Activity {
 
         int n = Ledger.get(this).total();
         dbInfo.setText(n == 0 ? "还没有任何记录" : "已有 " + n + " 条记录");
+
+        Ledger db = Ledger.get(this);
+        long lastAny = db.lastNotificationTs();
+        lastNotif.setText(lastAny <= 0 ? "最后一条通知：还没有" : "最后一条通知：" + MainActivity.ago(lastAny));
+        Calendar c = Calendar.getInstance();
+        c.set(Calendar.HOUR_OF_DAY, 0);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        int[] t = db.todayCounts(c.getTimeInMillis());
+        if (t[0] == 0) {
+            todayStat.setText("今天还没收到支付类通知");
+        } else {
+            todayStat.setText("今天收到 " + t[0] + " 条支付类通知，记成 " + t[1] + " 笔");
+        }
+    }
+
+    private String probeText() {
+        List<Ledger.Probe> list = Ledger.get(this).recentProbes(20);
+        if (list.isEmpty()) return "还没有任何记录。";
+        SimpleDateFormat f = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
+        StringBuilder sb = new StringBuilder();
+        for (Ledger.Probe p : list) {
+            sb.append(f.format(new Date(p.ts))).append(' ').append(p.channel).append(' ');
+            sb.append(p.cents > 0 ? "¥" + MainActivity.money(p.cents) : "金额未知");
+            if (p.merchant != null && !p.merchant.isEmpty()) sb.append(' ').append(p.merchant);
+            if (p.category != null && !p.category.isEmpty()) sb.append("（").append(p.category).append("）");
+            sb.append(" → ").append(p.reason).append('\n');
+            if (p.raw != null && !p.raw.isEmpty()) sb.append("    原文：").append(p.raw).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    private void copyProbe() {
+        Ledger db = Ledger.get(this);
+        String head = "无感记账 v" + Update.versionName(this)
+                + "\n最后通知：" + MainActivity.ago(db.lastNotificationTs())
+                + "\n已有记录：" + db.total() + " 条\n\n";
+        String text = head + probeText();
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
+            Toast.makeText(this, "剪贴板不可用", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        cm.setPrimaryClip(ClipData.newPlainText("无感记账诊断", text));
+        Toast.makeText(this, "已复制，直接粘贴发我", Toast.LENGTH_SHORT).show();
     }
 
     private void checkUpdate() {

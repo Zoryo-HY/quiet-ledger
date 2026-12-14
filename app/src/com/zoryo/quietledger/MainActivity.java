@@ -96,8 +96,16 @@ public class MainActivity extends Activity {
         total.setText(money(sum));
 
         boolean on = listenerOn();
-        statusChip.setText(on ? "自动采集中" : "未开启");
         warnBanner.setVisibility(on ? View.GONE : View.VISIBLE);
+
+        long last = db.lastCapturedTs();
+        if (!on) {
+            statusChip.setText("未开启");
+        } else if (last <= 0) {
+            statusChip.setText("等第一笔");
+        } else {
+            statusChip.setText(ago(last) + "抓到");
+        }
 
         if (count == 0) {
             subtitle.setText("本月还没有记录");
@@ -119,6 +127,7 @@ public class MainActivity extends Activity {
                 String merchant = rawMerchant == null ? "已加密" : rawMerchant;
                 String category = cur.getString(5);
                 int kind = cur.getInt(6);
+                boolean suspect = cur.getInt(7) == 1;
 
                 Date d = new Date(ts);
                 String dayKey = dayHead.format(d);
@@ -126,7 +135,9 @@ public class MainActivity extends Activity {
                     addDayHeader(dayKey, d.getDay() == 0 ? 7 : d.getDay() + 0, ts);
                     lastDay = dayKey;
                 }
-                addRow(id, merchant, hm.format(d) + " · " + category + " · " + channel, cents, category, kind);
+                String meta = hm.format(d) + " · " + category + " · " + channel;
+                if (suspect) meta = meta + " · 疑似重复";
+                addRow(id, merchant, meta, cents, category, kind, suspect);
                 rows++;
             }
         } finally {
@@ -158,7 +169,7 @@ public class MainActivity extends Activity {
         list.addView(tv);
     }
 
-    private void addRow(final long id, final String merchant, String meta, int cents, String category, int kind) {
+    private void addRow(final long id, final String merchant, String meta, int cents, String category, int kind, boolean suspect) {
         View row = LayoutInflater.from(this).inflate(R.layout.item_txn, list, false);
         TextView icon = row.findViewById(R.id.icon);
         TextView m = row.findViewById(R.id.merchant);
@@ -175,6 +186,9 @@ public class MainActivity extends Activity {
 
         m.setText(merchant);
         me.setText(meta);
+        if (suspect) {
+            me.setTextColor(getColor(R.color.amber));
+        }
         if (kind == 1) {
             amt.setText(money(cents));
             amt.setTextColor(getColor(R.color.ink3));
@@ -235,6 +249,17 @@ public class MainActivity extends Activity {
         box.addView(d);
 
         list.addView(box);
+    }
+
+    /** 把时间差说成人话 */
+    static String ago(long ts) {
+        if (ts <= 0) return "还没";
+        long d = System.currentTimeMillis() - ts;
+        if (d < 0) d = 0;
+        if (d < 60_000L) return "刚刚";
+        if (d < 3_600_000L) return (d / 60_000L) + " 分钟前";
+        if (d < 86_400_000L) return (d / 3_600_000L) + " 小时前";
+        return (d / 86_400_000L) + " 天前";
     }
 
     static String money(long cents) {

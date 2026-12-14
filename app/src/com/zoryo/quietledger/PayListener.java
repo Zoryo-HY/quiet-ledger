@@ -27,6 +27,8 @@ public class PayListener extends NotificationListenerService {
 
     private static final String[] INCOMING = {"收款", "到账", "入账", "退款", "退回", "已收钱", "收钱"};
     private static final String[] TRANSFER = {"转账", "红包", "还款", "提现", "充值到", "零钱通", "余额宝", "亲属卡"};
+    /** 兜底判据：正文里出现这些词，才认为这条通知跟钱有关，聊天消息不会进自检日志 */
+    private static final String[] PAY_HINT = {"支付", "付款", "消费", "扣款", "已扣", "转账", "收款", "到账", "入账", "账单", "退款", "退回"};
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
@@ -39,11 +41,24 @@ public class PayListener extends NotificationListenerService {
         String body = flatten(n);
         if (body.isEmpty()) return;
 
-        // 收款、退款这类是钱进来，不是支出
-        if (containsAny(body, INCOMING)) return;
-
         int cents = amountCents(body);
-        if (cents <= 0) return;
+        boolean incoming = containsAny(body, INCOMING);
+        // 微信的聊天消息也从 com.tencent.mm 来，这里必须先挡掉，否则自检日志会被聊天刷满
+        if (cents <= 0 && !incoming && !containsAny(body, PAY_HINT)) return;
+
+        long ts = sbn.getPostTime();
+        if (ts <= 0) ts = System.currentTimeMillis();
+
+        Ledger db = Ledger.get(this);
+
+        if (incoming) {
+            db.logProbe(ts, channel, 0, "", "", false, "收款/退款，不算支出", body);
+            return;
+        }
+        if (cents <= 0) {
+            db.logProbe(ts, channel, 0, merchantOf(body, channel), "", false, "没读到金额", body);
+            return;
+        }
 
         int kind = containsAny(body, TRANSFER) ? 1 : 0;
         String merchant = merchantOf(body, channel);
@@ -52,14 +67,18 @@ public class PayListener extends NotificationListenerService {
             category = Rules.TRANSFER;
         } else {
             // 你手工改过的商户优先，其次才走关键词规则
-            String learned = Ledger.get(this).learnedCategory(merchant);
+            String learned = db.learnedCategory(merchant);
             category = learned != null ? learned : Rules.classify(merchant, channel);
         }
 
-        long ts = sbn.getPostTime();
-        if (ts <= 0) ts = System.currentTimeMillis();
-
-        Ledger.get(this).add(ts, cents, channel, merchant, category, kind);
+        int r = db.add(ts, cents, channel, merchant, category, kind);
+        if (r == 0) {
+            db.logProbe(ts, channel, cents, merchant, category, false, "判定重复，已跳过", body);
+        } else if (r == 1) {
+            db.logProbe(ts, channel, cents, merchant, category, true, kind == 1 ? "记为往来" : "已记账", body);
+        } else {
+            db.logProbe(ts, channel, cents, merchant, category, true, "已记账（疑似重复）", body);
+        }
     }
 
     private String channelOf(String pkg) {
