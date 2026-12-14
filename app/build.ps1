@@ -38,7 +38,14 @@ Write-Host "[1/6] compile resources"
 & "$bt\aapt2.exe" compile --dir "$proj\res" -o "$out\res.zip"
 
 Write-Host "[2/6] link resources"
-& "$bt\aapt2.exe" link -o "$out\unsigned.apk" -I $androidJar --manifest "$proj\AndroidManifest.xml" --java "$out\gen" --min-sdk-version 26 --target-sdk-version 34 --version-code $vcode --version-name $ver "$out\res.zip"
+# 版本号必须写进 manifest 本身：aapt2 的 --version-code/--version-name 不会覆盖
+# manifest 里已经写死的值，之前就是这么把 1.1 打成了 1.0。
+$mf = [System.IO.File]::ReadAllText((Join-Path $proj "AndroidManifest.xml"), [System.Text.Encoding]::UTF8)
+$mf = $mf -replace 'android:versionCode="[0-9]+"', ('android:versionCode="' + $vcode + '"')
+$mf = $mf -replace 'android:versionName="[^"]*"', ('android:versionName="' + $ver + '"')
+$mfOut = Join-Path $out "AndroidManifest.xml"
+[System.IO.File]::WriteAllText($mfOut, $mf, (New-Object System.Text.UTF8Encoding($false)))
+& "$bt\aapt2.exe" link -o "$out\unsigned.apk" -I $androidJar --manifest $mfOut --java "$out\gen" --min-sdk-version 26 --target-sdk-version 34 "$out\res.zip"
 if (-not (Test-Path "$out\unsigned.apk")) { throw "aapt2 link failed" }
 
 Write-Host "[3/6] compile java"
@@ -75,4 +82,8 @@ if (-not (Test-Path $ks)) {
 & "$bt\apksigner.bat" verify --print-certs "$proj\QuietLedger-v$ver.apk"
 
 Write-Host ""
+$badging = & "$bt\aapt2.exe" dump badging "$proj\QuietLedger-v$ver.apk" 2>&1 | Out-String
+if ($badging -notmatch "versionName='$ver'") { throw "versionName not baked into apk (expected $ver)" }
+if ($badging -notmatch "versionCode='$vcode'") { throw "versionCode not baked into apk (expected $vcode)" }
+Write-Host "verified: versionName=$ver versionCode=$vcode"
 Write-Host "DONE -> $proj\QuietLedger-v$ver.apk"
