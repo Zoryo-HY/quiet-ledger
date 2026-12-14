@@ -1,0 +1,108 @@
+package com.zoryo.quietledger;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+public class SettingsActivity extends Activity {
+
+    private TextView chanBadge, dbInfo;
+    private Switch swSecure;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_settings);
+
+        chanBadge = findViewById(R.id.chanBadge);
+        dbInfo = findViewById(R.id.dbInfo);
+        swSecure = findViewById(R.id.swSecure);
+
+        findViewById(R.id.back).setOnClickListener(v -> finish());
+
+        findViewById(R.id.btnOpenPerm).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "这台手机上找不到开关，去系统设置里搜“通知使用权”", Toast.LENGTH_LONG).show();
+            }
+        });
+
+        SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
+        swSecure.setChecked(sp.getBoolean("secure", true));
+        swSecure.setOnCheckedChangeListener((btn, checked) -> {
+            sp.edit().putBoolean("secure", checked).apply();
+            applySecure(checked);
+        });
+
+        findViewById(R.id.btnSeed).setOnClickListener(v -> {
+            seed();
+            Toast.makeText(this, "已插入示例记录", Toast.LENGTH_SHORT).show();
+            setResult(RESULT_OK);
+            finish();
+        });
+
+        findViewById(R.id.btnClear).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("清空全部记录？")
+                .setMessage("本机所有流水都会删掉，删了找不回来。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空", (d, w) -> {
+                    Ledger.get(this).clearAll();
+                    refresh();
+                    Toast.makeText(this, "已清空", Toast.LENGTH_SHORT).show();
+                })
+                .show());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applySecure(getSharedPreferences("app", MODE_PRIVATE).getBoolean("secure", true));
+        refresh();
+    }
+
+    private void applySecure(boolean on) {
+        if (on) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+    }
+
+    private void refresh() {
+        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        boolean on = flat != null && flat.contains(getPackageName());
+        chanBadge.setText(on ? "已开启" : "未开启");
+        chanBadge.setTextColor(getColor(on ? R.color.green : R.color.amber));
+
+        int n = Ledger.get(this).total();
+        dbInfo.setText(n == 0 ? "还没有任何记录" : "已有 " + n + " 条记录");
+    }
+
+    private void seed() {
+        long now = System.currentTimeMillis();
+        long h = 3600_000L;
+        Ledger db = Ledger.get(this);
+
+        put(db, now - 2 * h, 990, "微信", "瑞幸咖啡");
+        put(db, now - 4 * h, 2350, "支付宝", "美团外卖");
+        put(db, now - 26 * h, 400, "支付宝", "郑州地铁");
+        put(db, now - 28 * h, 3600, "微信", "校园超市");
+        put(db, now - 50 * h, 5000, "微信", "中国移动");
+        put(db, now - 53 * h, 2500, "支付宝", "爱奇艺会员");
+        put(db, now - 76 * h, 1280, "微信", "蜜雪冰城");
+        put(db, now - 100 * h, 6800, "支付宝", "当当图书");
+    }
+
+    private void put(Ledger db, long ts, int cents, String channel, String merchant) {
+        db.add(ts, cents, channel, merchant, Rules.classify(merchant, channel), 0);
+    }
+}

@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>无感记账 · 界面概念稿</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&display=swap">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;}
+  :root{
+    --ink:#14181F;
+    --ink2:#5A6472;
+    --ink3:#9AA3AF;
+    --line:#E9ECF1;
+    --bg:#F2F4F7;
+    --card:#FFFFFF;
+    --green:#0E9F6E;
+    --green-soft:#E6F6F0;
+    --red:#D64545;
+    --amber:#B7791F;
+    --amber-soft:#FCF3E3;
+    --radius:18px;
+  }
+  body{
+    font-family:"Noto Sans SC",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:
+      radial-gradient(1200px 600px at 15% -10%, #E8F4EF 0%, rgba(232,244,239,0) 60%),
+      radial-gradient(900px 500px at 95% 0%, #EDF0F7 0%, rgba(237,240,247,0) 55%),
+      var(--bg);
+    color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+    padding:56px 24px 72px;
+  }
+  .wrap{max-width:1120px;margin:0 auto;}
+
+  /* ---------- 头部 ---------- */
+  .eyebrow{
+    display:inline-block;font-size:12px;letter-spacing:.14em;color:var(--green);
+    background:var(--green-soft);border-radius:99px;padding:6px 14px;font-weight:700;
+  }
+  h1{font-size:40px;font-weight:900;letter-spacing:-.02em;margin:18px 0 12px;}
+  .lede{font-size:15px;line-height:1.85;color:var(--ink2);max-width:620px;}
+  .pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;}
+  .pill{
+    font-size:12.5px;color:var(--ink2);background:#fff;border:1px solid var(--line);
+    border-radius:99px;padding:7px 14px;font-weight:500;
+  }
+  .pill b{color:var(--ink);font-weight:700;}
+
+  /* ---------- 布局 ---------- */
+  .stage{
+    display:flex;gap:56px;align-items:flex-start;margin-top:52px;flex-wrap:wrap;
+  }
+
+  /* ---------- 手机 ---------- */
+  .device{
+    width:376px;flex:0 0 376px;background:#0F141B;border-radius:44px;padding:11px;
+    box-shadow:0 40px 80px -28px rgba(16,24,40,.38), 0 0 0 1px rgba(16,24,40,.06);
+    position:relative;
+  }
+  .screen{
+    background:#FBFCFD;border-radius:34px;overflow:hidden;height:760px;position:relative;
+    display:flex;flex-direction:column;
+  }
+  .notch{
+    position:absolute;top:14px;left:50%;transform:translateX(-50%);
+    width:96px;height:24px;background:#0F141B;border-radius:99px;z-index:9;
+  }
+  .statusbar{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:16px 26px 0;font-size:12px;font-weight:700;color:var(--ink);height:48px;
+  }
+  .statusbar span{display:block;}
+  .sb-r{display:flex;gap:5px;align-items:center;}
+
+  .view{display:none;flex:1;overflow-y:auto;padding:8px 22px 18px;}
+  .view.on{display:block;}
+  .view::-webkit-scrollbar{width:0;}
+
+  .viewhead{display:flex;justify-content:space-between;align-items:baseline;margin:8px 0 2px;}
+  .viewhead h2{font-size:17px;font-weight:700;letter-spacing:-.01em;}
+  .viewhead em{font-size:11.5px;font-style:normal;color:var(--ink3);}
+
+  /* 本月 */
+  .amount{font-size:46px;font-weight:900;letter-spacing:-.035em;margin:14px 0 2px;}
+  .amount i{font-size:24px;font-style:normal;font-weight:700;margin-right:3px;vertical-align:6px;color:var(--ink2);}
+  .amount-note{font-size:12px;color:var(--ink3);}
+  .budget{margin-top:18px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px;}
+  .budget-top{display:flex;justify-content:space-between;font-size:12px;color:var(--ink2);margin-bottom:10px;}
+  .budget-top b{color:var(--ink);font-size:14px;}
+  .bar{height:7px;border-radius:99px;background:#EEF1F5;overflow:hidden;}
+  .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#28C08A,#0E9F6E);}
+  .budget-btm{display:flex;justify-content:space-between;font-size:11px;color:var(--ink3);margin-top:8px;}
+
+  .sect{margin-top:24px;display:flex;justify-content:space-between;align-items:center;}
+  .sect h3{font-size:13px;font-weight:700;}
+  .sect em{font-style:normal;font-size:11px;color:var(--green);font-weight:600;}
+
+  .row{
+    display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid #F0F2F5;
+  }
+  .row:last-child{border-bottom:none;}
+  .ic{
+    width:38px;height:38px;border-radius:12px;flex:0 0 38px;display:flex;
+    align-items:center;justify-content:center;font-size:16px;background:#F3F5F8;
+  }
+  .ic.food{background:#FFF1EC;}
+  .ic.move{background:#EAF2FF;}
+  .ic.sub{background:#F1EDFF;}
+  .ic.shop{background:#FDF3E3;}
+  .rmain{flex:1;min-width:0;}
+  .rmain b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .rmain i{font-style:normal;font-size:11px;color:var(--ink3);}
+  .ramt{font-size:14px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;}
+  .tag{
+    font-size:10px;color:var(--green);background:var(--green-soft);
+    border-radius:6px;padding:2px 5px;margin-left:6px;font-weight:700;vertical-align:1px;
+  }
+  .tag.warn{color:var(--amber);background:var(--amber-soft);}
+
+  .daygroup{margin-top:18px;}
+  .dayhead{display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink3);padding-bottom:6px;border-bottom:1px solid #F0F2F5;}
+  .dayhead b{color:var(--ink2);font-weight:600;}
+
+  /* 待定 */
+  .pending-card{
+    background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px;
+    box-shadow:0 2px 10px rgba(16,24,40,.04);
+  }
+  .pc-top{display:flex;justify-content:space-between;align-items:flex-start;}
+  .pc-top b{font-size:13.5px;font-weight:600;}
+  .pc-top span{font-size:15px;font-weight:800;}
+  .pc-meta{font-size:11px;color:var(--ink3);margin-top:4px;}
+  .chips{display:flex;gap:7px;margin-top:12px;}
+  .chip{
+    flex:1;text-align:center;font-size:11.5px;padding:7px 0;border-radius:9px;
+    background:#F5F7FA;color:var(--ink2);font-weight:600;
+  }
+  .chip.hi{background:var(--green);color:#fff;}
+  .swipehint{
+    text-align:center;font-size:11px;color:var(--ink3);margin-top:16px;
+  }
+
+  /* 订阅 */
+  .sumcard{
+    background:linear-gradient(135deg,#10312A,#0E9F6E);
+    border-radius:18px;padding:18px;color:#fff;margin-top:12px;
+  }
+  .sumcard em{font-style:normal;font-size:11.5px;opacity:.75;}
+  .sumcard b{display:block;font-size:30px;font-weight:900;letter-spacing:-.02em;margin-top:4px;}
+
+  /* 设置 */
+  .setrow{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid #F0F2F5;}
+  .setrow:last-child{border-bottom:none;}
+  .setrow .l b{display:block;font-size:13px;font-weight:600;}
+  .setrow .l i{font-style:normal;font-size:11px;color:var(--ink3);}
+  .dot{width:7px;height:7px;border-radius:99px;background:var(--green);display:inline-block;margin-right:6px;}
+  .dot.off{background:#CBD2DB;}
+  .state{font-size:11.5px;color:var(--ink3);}
+
+  /* 底栏 */
+  .tabbar{
+    display:flex;background:rgba(255,255,255,.94);backdrop-filter:blur(12px);
+    border-top:1px solid var(--line);padding:9px 4px 20px;
+  }
+  .tab{
+    flex:1;text-align:center;font-size:10.5px;color:var(--ink3);cursor:pointer;
+    padding-top:2px;font-weight:600;letter-spacing:.01em;
+  }
+  .tab .g{display:block;font-size:16px;line-height:1.5;filter:grayscale(1);opacity:.42;}
+  .tab.on{color:var(--green);}
+  .tab.on .g{filter:none;opacity:1;}
+  .tab .badge{
+    display:inline-block;background:var(--red);color:#fff;border-radius:99px;
+    font-size:9px;padding:0 4px;margin-left:2px;vertical-align:1px;
+  }
+
+  /* ---------- 右侧说明 ---------- */
+  .notes{flex:1;min-width:300px;padding-top:6px;}
+  .note{
+    background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin-bottom:14px;
+  }
+  .note h4{font-size:13px;font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:8px;}
+  .note h4 .num{
+    width:20px;height:20px;border-radius:7px;background:var(--green-soft);color:var(--green);
+    font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:800;
+  }
+  .note p{font-size:12.5px;line-height:1.8;color:var(--ink2);}
+  .note p b{color:var(--ink);font-weight:700;}
+
+  /* 页面底部 */
+  .foot{
+    margin-top:44px;border-top:1px solid var(--line);padding-top:18px;
+    font-size:11.5px;color:var(--ink3);line-height:1.8;
+  }
+
+  @media (max-width:900px){
+    body{padding:36px 18px 56px;}
+    h1{font-size:30px;}
+    .stage{gap:32px;}
+    .device{width:100%;flex:1 1 100%;max-width:376px;margin:0 auto;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <span class="eyebrow">界面概念稿 · CONCEPT</span>
+  <h1>无感记账</h1>
+  <p class="lede">
+    付款之后，账自己进来。用户不输金额、不选分类、不记商户。
+    安卓靠通知实时抓，苹果靠官方账单月度补，明细只存在本机。
+  </p>
+  <div class="pills">
+    <span class="pill"><b>安卓</b> 实时自动入库</span>
+    <span class="pill"><b>iPhone</b> 月度账单补全</span>
+    <span class="pill"><b>本地</b> 整库加密 · 不上传</span>
+    <span class="pill"><b>0 次</b> 每周手动操作</span>
+  </div>
+
+  <div class="stage">
+
+    <!-- ================= 手机 ================= -->
+    <div class="device">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="sb-r"><span>•••</span><span>▮▮▮</span></span>
+        </div>
+
+        <!-- 视图：本月 -->
+        <div class="view on" id="v-home">
+          <div class="viewhead"><h2>12 月</h2><em>已自动记账 21 天</em></div>
+          <div class="amount"><i>¥</i>2,847.50</div>
+          <div class="amount-note">比上月同期少 312.00</div>
+
+          <div class="budget">
+            <div class="budget-top"><span>本月预算</span><b>剩余 ¥652.50</b></div>
+            <div class="bar"><i style="width:81%"></i></div>
+            <div class="budget-btm"><span>已用 81%</span><span>3,500.00</span></div>
+          </div>
+
+          <div class="sect"><h3>今天</h3><em>全部自动采集</em></div>
+
+          <div class="row">
+            <div class="ic food">☕</div>
+            <div class="rmain"><b>瑞幸咖啡<span class="tag">自动</span></b><i>12:40 · 餐饮</i></div>
+            <div class="ramt">-9.90</div>
+          </div>
+          <div class="row">
+            <div class="ic food">🍚</div>
+            <div class="rmain"><b>美团外卖<span class="tag">自动</span></b><i>12:05 · 餐饮</i></div>
+            <div class="ramt">-23.50</div>
+          </div>
+          <div class="row">
+            <div class="ic move">🚇</div>
+            <div class="rmain"><b>郑州地铁<span class="tag">自动</span></b><i>08:12 · 交通</i></div>
+            <div class="ramt">-4.00</div>
+          </div>
+        </div>
+
+        <!-- 视图：流水 -->
+        <div class="view" id="v-flow">
+          <div class="viewhead"><h2>流水</h2><em>筛选 · 搜索</em></div>
+
+          <div class="daygroup">
+            <div class="dayhead"><b>12 月 14 日 周六</b><span>支出 37.40</span></div>
+            <div class="row">
+              <div class="ic food">☕</div>
+              <div class="rmain"><b>瑞幸咖啡</b><i>12:40 · 餐饮</i></div>
+              <div class="ramt">-9.90</div>
+            </div>
+            <div class="row">
+              <div class="ic food">🍚</div>
+              <div class="rmain"><b>美团外卖</b><i>12:05 · 餐饮</i></div>
+              <div class="ramt">-23.50</div>
+            </div>
+            <div class="row">
+              <div class="ic move">🚇</div>
+              <div class="rmain"><b>郑州地铁</b><i>08:12 · 交通</i></div>
+              <div class="ramt">-4.00</div>
+            </div>
+          </div>
+
+          <div class="daygroup">
+            <div class="dayhead"><b>12 月 13 日 周五</b><span>支出 111.00</span></div>
+            <div class="row">
+              <div class="ic sub">🎬</div>
+              <div class="rmain"><b>爱奇艺会员<span class="tag">订阅</span></b><i>20:00 · 娱乐</i></div>
+              <div class="ramt">-25.00</div>
+            </div>
+            <div class="row">
+              <div class="ic shop">🛒</div>
+              <div class="rmain"><b>校园超市</b><i>17:22 · 日用</i></div>
+              <div class="ramt">-36.00</div>
+            </div>
+            <div class="row">
+              <div class="ic move">📱</div>
+              <div class="rmain"><b>中国移动<span class="tag">订阅</span></b><i>09:00 · 通讯</i></div>
+              <div class="ramt">-50.00</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 视图：待定 -->
+        <div class="view" id="v-todo">
+          <div class="viewhead"><h2>待归类</h2><em>还剩 3 笔</em></div>
+          <p style="font-size:11.5px;color:#9AA3AF;margin-top:6px;line-height:1.7;">
+            系统没把握的才放这里。滑一下就好，不用输数字。
+          </p>
+
+          <div class="pending-card">
+            <div class="pc-top"><b>财付通 · 商户消费</b><span>¥118.00</span></div>
+            <div class="pc-meta">12 月 13 日 14:22 · 通知采集</div>
+            <div class="chips">
+              <div class="chip hi">餐饮</div>
+              <div class="chip">购物</div>
+              <div class="chip">娱乐</div>
+            </div>
+          </div>
+
+          <div class="pending-card">
+            <div class="pc-top"><b>某某科技有限公司</b><span>¥6.00</span></div>
+            <div class="pc-meta">12 月 13 日 09:04 · 短信采集</div>
+            <div class="chips">
+              <div class="chip">交通</div>
+              <div class="chip hi">其他</div>
+              <div class="chip">订阅</div>
+            </div>
+          </div>
+
+          <div class="pending-card">
+            <div class="pc-top"><b>支付宝 · 扫码付款</b><span>¥32.80</span></div>
+            <div class="pc-meta">12 月 12 日 18:47 · 账单导入</div>
+            <div class="chips">
+              <div class="chip hi">餐饮</div>
+              <div class="chip">日用</div>
+              <div class="chip">医疗</div>
+            </div>
+          </div>
+
+          <div class="swipehint">← 左滑标记为资金往来 · 右滑确认 →</div>
+        </div>
+
+        <!-- 视图：订阅 -->
+        <div class="view" id="v-sub">
+          <div class="viewhead"><h2>每月固定</h2><em>自动识别 4 项</em></div>
+
+          <div class="sumcard">
+            <em>每月被固定扣走</em>
+            <b>¥186.00</b>
+            <em style="display:block;margin-top:6px;">一年 2,232.00</em>
+          </div>
+
+          <div class="sect"><h3>即将扣款</h3></div>
+          <div class="row">
+            <div class="ic sub">🎬</div>
+            <div class="rmain"><b>爱奇艺会员<span class="tag warn">3 天后</span></b><i>每月 17 日 · 25.00</i></div>
+            <div class="ramt">25.00</div>
+          </div>
+          <div class="row">
+            <div class="ic sub">☁️</div>
+            <div class="rmain"><b>云盘会员</b><i>每月 20 日 · 50.00</i></div>
+            <div class="ramt">50.00</div>
+          </div>
+          <div class="row">
+            <div class="ic move">📱</div>
+            <div class="rmain"><b>中国移动</b><i>每月 1 日 · 50.00</i></div>
+            <div class="ramt">50.00</div>
+          </div>
+          <div class="row">
+            <div class="ic move">🌐</div>
+            <div class="rmain"><b>校园宽带</b><i>每月 5 日 · 61.00</i></div>
+            <div class="ramt">61.00</div>
+          </div>
+        </div>
+
+        <!-- 视图：设置 -->
+        <div class="view" id="v-set">
+          <div class="viewhead"><h2>设置</h2><em>隐私中心</em></div>
+
+          <div class="sect"><h3>采集通道</h3></div>
+          <div class="setrow">
+            <div class="l"><b><span class="dot"></span>通知解析</b><i>2 分钟前 · 本周 38 笔</i></div>
+            <div class="state">已开启</div>
+          </div>
+          <div class="setrow">
+            <div class="l"><b><span class="dot"></span>短信解析</b><i>1 小时前 · 本周 4 笔</i></div>
+            <div class="state">已开启</div>
+          </div>
+          <div class="setrow">
+            <div class="l"><b><span class="dot"></span>账单导入</b><i>上次 12 月 1 日 · 312 笔</i></div>
+            <div class="state">每月</div>
+          </div>
+          <div class="setrow">
+            <div class="l"><b><span class="dot off"></span>邮件账单</b><i>未配置</i></div>
+            <div class="state">关闭</div>
+          </div>
+
+          <div class="sect"><h3>安全</h3></div>
+          <div class="setrow">
+            <div class="l"><b>指纹解锁</b><i>进入即验</i></div>
+            <div class="state">开</div>
+          </div>
+          <div class="setrow">
+            <div class="l"><b>禁止截屏</b><i>明细页生效</i></div>
+            <div class="state">开</div>
+          </div>
+          <div class="setrow">
+            <div class="l"><b>数据存放</b><i>仅本机 · 整库加密</i></div>
+            <div class="state">不上传</div>
+          </div>
+        </div>
+
+        <!-- 底栏 -->
+        <div class="tabbar">
+          <div class="tab on" data-view="v-home"><span class="g">◉</span>本月</div>
+          <div class="tab" data-view="v-flow"><span class="g">☰</span>流水</div>
+          <div class="tab" data-view="v-todo"><span class="g">✦</span>待定<span class="badge">3</span></div>
+          <div class="tab" data-view="v-sub"><span class="g">◈</span>固定</div>
+          <div class="tab" data-view="v-set"><span class="g">⚙</span>设置</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= 说明 ================= -->
+    <div class="notes">
+      <div class="note">
+        <h4><span class="num">1</span>账自己进来，靠三条路叠着走</h4>
+        <p>
+          安卓端读微信支付、支付宝、银行 App 的<b>支付成功通知</b>，实时入库；
+          <b>银行短信</b>补卡交易；每月再用一次<b>官方账单文件</b>做全量校准。
+          三路撞到同一笔时，按时间、金额、商户做合并，只留一条。
+        </p>
+      </div>
+      <div class="note">
+        <h4><span class="num">2</span>用户不动手，靠分类自动化</h4>
+        <p>
+          商户名先过内置库（瑞幸、美团、地铁直接落类），再过关键词规则，
+          最后学习用户改过的习惯。真分不准的才进<b>待定</b>，一次滑动清掉。
+          转账、还款、理财、退款这些<b>假支出</b>自动剔掉，不计入统计。
+        </p>
+      </div>
+      <div class="note">
+        <h4><span class="num">3</span>安全写在骨子里</h4>
+        <p>
+          明细只存本机，整库加密，密钥交给系统钥匙串；
+          通知原文<b>提取完即丢</b>，不留全文；
+          不碰支付、不代扣、不模拟登录、不上传明细。
+          权限体检页把每个通道的状态摊开给用户看，随时能关。
+        </p>
+      </div>
+      <div class="note">
+        <h4><span class="num">4</span>苹果版只能降级</h4>
+        <p>
+          iOS 读不到别家 App 的通知，也拿不到短信正文。
+          苹果端只做<b>账单导入 + 分享识别</b>，界面明确标注“月度同步”，
+          不假装实时。诚实比功能多更重要。
+        </p>
+      </div>
+    </div>
+
+  </div>
+
+  <p class="foot">
+    本页为界面概念稿，数字与商户均为示例数据，用于说明信息层级与交互方式。
+    真实产品需按安卓、iOS 各自的能力边界分别设计。
+  </p>
+</div>
+
+<script>
+  var tabs = document.querySelectorAll('.tab');
+  var views = document.querySelectorAll('.view');
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].addEventListener('click', function () {
+      for (var j = 0; j < tabs.length; j++) tabs[j].classList.remove('on');
+      for (var k = 0; k < views.length; k++) views[k].classList.remove('on');
+      this.classList.add('on');
+      var target = document.getElementById(this.getAttribute('data-view'));
+      if (target) { target.classList.add('on'); target.scrollTop = 0; }
+    });
+  }
+</script>
+</body>
+</html>

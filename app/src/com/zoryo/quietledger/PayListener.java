@@ -1,0 +1,148 @@
+package com.zoryo.quietledger;
+
+import android.app.Notification;
+import android.os.Bundle;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 只在通知到达的瞬间读一次内容，提取金额、商户、时间，
+ * 然后丢掉原文，不落盘、不上传。
+ */
+public class PayListener extends NotificationListenerService {
+
+    private static final String WECHAT = "com.tencent.mm";
+    private static final String ALIPAY = "com.eg.android.AlipayGphone";
+    private static final String UNIONPAY = "com.unionpay";
+
+    private static final Pattern P_YUAN = Pattern.compile("([0-9]{1,6}(?:\\.[0-9]{1,2})?)\\s*(?:元|块)");
+    private static final Pattern P_SYM = Pattern.compile("[¥￥]\\s*([0-9]{1,6}(?:\\.[0-9]{1,2})?)");
+    private static final Pattern P_TO = Pattern.compile("向(.{1,24}?)(?:付款|转账|支付)");
+    private static final Pattern P_SHOP = Pattern.compile("商户(?:名称)?[:：]?\\s*(.{1,24})");
+
+    private static final String[] INCOMING = {"收款", "到账", "入账", "退款", "退回", "已收钱", "收钱"};
+    private static final String[] TRANSFER = {"转账", "红包", "还款", "提现", "充值到", "零钱通", "余额宝", "亲属卡"};
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        if (sbn == null || sbn.getNotification() == null) return;
+        String pkg = sbn.getPackageName();
+        String channel = channelOf(pkg);
+        if (channel == null) return;
+
+        Notification n = sbn.getNotification();
+        String body = flatten(n);
+        if (body.isEmpty()) return;
+
+        // 收款、退款这类是钱进来，不是支出
+        if (containsAny(body, INCOMING)) return;
+
+        int cents = amountCents(body);
+        if (cents <= 0) return;
+
+        int kind = containsAny(body, TRANSFER) ? 1 : 0;
+        String merchant = merchantOf(body, channel);
+        String category = kind == 1 ? "资金往来" : Rules.classify(merchant, channel);
+
+        long ts = sbn.getPostTime();
+        if (ts <= 0) ts = System.currentTimeMillis();
+
+        Ledger.get(this).add(ts, cents, channel, merchant, category, kind);
+    }
+
+    private String channelOf(String pkg) {
+        if (WECHAT.equals(pkg)) return "微信";
+        if (ALIPAY.equals(pkg)) return "支付宝";
+        if (UNIONPAY.equals(pkg)) return "云闪付";
+        if (pkg != null && pkg.contains("bank")) return "银行";
+        return null;
+    }
+
+    /** 把标题、正文、大文本、多行文本拼成一段，供统一解析 */
+    private String flatten(Notification n) {
+        StringBuilder sb = new StringBuilder();
+        Bundle e = n.extras;
+        if (e == null) return "";
+        append(sb, e.getCharSequence(Notification.EXTRA_TITLE));
+        append(sb, e.getCharSequence(Notification.EXTRA_TEXT));
+        append(sb, e.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        append(sb, e.getCharSequence(Notification.EXTRA_SUB_TEXT));
+        CharSequence[] lines = e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if (lines != null) {
+            for (CharSequence l : lines) append(sb, l);
+        }
+        return sb.toString().trim();
+    }
+
+    private void append(StringBuilder sb, CharSequence cs) {
+        if (cs == null) return;
+        String s = cs.toString().trim();
+        if (s.isEmpty()) return;
+        if (sb.indexOf(s) >= 0) return;
+        if (sb.length() > 0) sb.append('\n');
+        sb.append(s);
+    }
+
+    private boolean containsAny(String s, String[] keys) {
+        for (String k : keys) {
+            if (s.contains(k)) return true;
+        }
+        return false;
+    }
+
+    private int amountCents(String body) {
+        Matcher m = P_YUAN.matcher(body);
+        if (!m.find()) {
+            m = P_SYM.matcher(body);
+            if (!m.find()) return 0;
+        }
+        try {
+            return (int) Math.round(Double.parseDouble(m.group(1)) * 100);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private String merchantOf(String body, String channel) {
+        Matcher m = P_TO.matcher(body);
+        if (m.find()) return clean(m.group(1));
+
+        m = P_SHOP.matcher(body);
+        if (m.find()) return clean(m.group(1));
+
+        // 退一步：取最长的一段不含数字的中文，通常是商户名
+        String best = null;
+        List<String> junk = new ArrayList<>();
+        junk.add("支付");
+        junk.add("付款");
+        junk.add("成功");
+        junk.add("通知");
+        junk.add("凭证");
+        junk.add("账单");
+        for (String line : body.split("\\n")) {
+            String s = line.trim();
+            if (s.length() < 2 || s.length() > 20) continue;
+            if (s.matches(".*[0-9].*")) continue;
+            boolean skip = false;
+            for (String j : junk) {
+                if (s.contains(j)) { skip = true; break; }
+            }
+            if (skip) continue;
+            if (best == null || s.length() > best.length()) best = s;
+        }
+        if (best != null) return clean(best);
+        return channel + "支付";
+    }
+
+    private String clean(String s) {
+        if (s == null) return "";
+        String r = s.trim().replaceAll("[,，。.、:：\\s]+$", "");
+        if (r.length() > 20) r = r.substring(0, 20);
+        return r;
+    }
+}
