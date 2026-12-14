@@ -27,7 +27,7 @@ import java.net.URL;
 public final class Update {
 
     /** 仓库信息，公开仓库才能被 App 直接读取 */
-    private static final String OWNER = "OWNER_PLACEHOLDER";
+    private static final String OWNER = "Zoryo-HY";
     private static final String REPO = "quiet-ledger";
     private static final String API = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
 
