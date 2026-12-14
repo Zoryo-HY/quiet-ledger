@@ -14,7 +14,7 @@ import android.widget.Toast;
 
 public class SettingsActivity extends Activity {
 
-    private TextView chanBadge, dbInfo;
+    private TextView chanBadge, dbInfo, verText, verBadge, btnCheck;
     private Switch swSecure;
 
     @Override
@@ -25,6 +25,12 @@ public class SettingsActivity extends Activity {
         chanBadge = findViewById(R.id.chanBadge);
         dbInfo = findViewById(R.id.dbInfo);
         swSecure = findViewById(R.id.swSecure);
+        verText = findViewById(R.id.verText);
+        verBadge = findViewById(R.id.verBadge);
+        btnCheck = findViewById(R.id.btnCheck);
+
+        verText.setText("当前版本 " + Update.versionName(this));
+        btnCheck.setOnClickListener(v -> checkUpdate());
 
         findViewById(R.id.back).setOnClickListener(v -> finish());
 
@@ -85,6 +91,43 @@ public class SettingsActivity extends Activity {
 
         int n = Ledger.get(this).total();
         dbInfo.setText(n == 0 ? "还没有任何记录" : "已有 " + n + " 条记录");
+    }
+
+    private void checkUpdate() {
+        btnCheck.setEnabled(false);
+        btnCheck.setText("检查中…");
+        verBadge.setText("");
+        Update.check(this, new Update.Callback() {
+            @Override
+            public void onNewer(String version, String url, String notes) {
+                btnCheck.setEnabled(true);
+                btnCheck.setText("检查更新");
+                verBadge.setText(version + " 可用");
+                String msg = (notes == null || notes.trim().isEmpty()) ? "有新版本可以装。" : notes.trim();
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle("发现新版本 " + version)
+                        .setMessage(msg + "\n\n下载后系统会弹出安装界面，点一下「安装」即可覆盖旧版，账不会丢。")
+                        .setNegativeButton("以后再说", null)
+                        .setPositiveButton("下载并安装", (d, w) -> Update.downloadAndInstall(SettingsActivity.this, url))
+                        .show();
+            }
+
+            @Override
+            public void onLatest(String version) {
+                btnCheck.setEnabled(true);
+                btnCheck.setText("检查更新");
+                verBadge.setText("已是最新");
+                Toast.makeText(SettingsActivity.this, "已经是最新版本", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onFail(String reason) {
+                btnCheck.setEnabled(true);
+                btnCheck.setText("检查更新");
+                verBadge.setText("检查失败");
+                Toast.makeText(SettingsActivity.this, "检查失败：" + reason, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void seed() {

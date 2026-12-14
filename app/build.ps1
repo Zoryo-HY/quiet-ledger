@@ -5,6 +5,10 @@ $ErrorActionPreference = "Stop"
 
 $proj = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = "C:\Users\24644\AndroidDev"
+$ver = "1.0"
+$vp = $ver.Split('.')
+$vcode = [int]$vp[0] * 10000 + [int]$vp[1] * 100
+if ($vp.Length -gt 2) { $vcode = $vcode + [int]$vp[2] }
 
 if (-not $env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT = "$root\sdk" }
 if (-not $env:JAVA_HOME) {
@@ -30,7 +34,7 @@ Write-Host "[1/6] compile resources"
 & "$bt\aapt2.exe" compile --dir "$proj\res" -o "$out\res.zip"
 
 Write-Host "[2/6] link resources"
-& "$bt\aapt2.exe" link -o "$out\unsigned.apk" -I $androidJar --manifest "$proj\AndroidManifest.xml" --java "$out\gen" --min-sdk-version 26 --target-sdk-version 34 "$out\res.zip"
+& "$bt\aapt2.exe" link -o "$out\unsigned.apk" -I $androidJar --manifest "$proj\AndroidManifest.xml" --java "$out\gen" --min-sdk-version 26 --target-sdk-version 34 --version-code $vcode --version-name $ver "$out\res.zip"
 if (-not (Test-Path "$out\unsigned.apk")) { throw "aapt2 link failed" }
 
 Write-Host "[3/6] compile java"
@@ -51,11 +55,20 @@ if (-not (Test-Path "$out\merged.apk")) { throw "merge failed" }
 Write-Host "[6/6] align and sign"
 & "$bt\zipalign.exe" -f 4 "$out\merged.apk" "$out\aligned.apk"
 
-$ks = "$out\key.jks"
-& keytool -genkeypair -keystore $ks -alias quietledger -keyalg RSA -keysize 2048 -validity 10000 -storepass quietledger -keypass quietledger -dname "CN=QuietLedger,OU=Personal,O=Zoryo,L=Jiaozuo,C=CN" | Out-Null
+# 签名密钥必须跨版本固定，否则新包盖不上旧包。
+# 密钥放在 build 目录之外，不随清理丢失，也不提交到仓库。
+$ksDir = Join-Path $proj "keystore"
+$ks = Join-Path $ksDir "quietledger.jks"
+$ksPass = if ($env:QL_KS_PASS) { $env:QL_KS_PASS } else { "quietledger" }
 
-& "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:quietledger --key-pass pass:quietledger --out "$proj\QuietLedger-v1.0.apk" "$out\aligned.apk"
-& "$bt\apksigner.bat" verify --print-certs "$proj\QuietLedger-v1.0.apk"
+if (-not (Test-Path $ks)) {
+    New-Item -ItemType Directory -Force -Path $ksDir | Out-Null
+    & keytool -genkeypair -keystore $ks -alias quietledger -keyalg RSA -keysize 2048 -validity 10000 -storepass $ksPass -keypass $ksPass -dname "CN=QuietLedger,OU=Personal,O=Zoryo,L=Jiaozuo,C=CN" | Out-Null
+    Write-Host "    new signing key created at $ks"
+}
+
+& "$bt\apksigner.bat" sign --ks $ks --ks-pass "pass:$ksPass" --key-pass "pass:$ksPass" --out "$proj\QuietLedger-v$ver.apk" "$out\aligned.apk"
+& "$bt\apksigner.bat" verify --print-certs "$proj\QuietLedger-v$ver.apk"
 
 Write-Host ""
-Write-Host "DONE -> $proj\QuietLedger-v1.0.apk"
+Write-Host "DONE -> $proj\QuietLedger-v$ver.apk"
