@@ -1,5 +1,6 @@
 build/
 keystore/
+QuietLedger-v*.apk
 *.idsig
 *.jks
 *.keystore
