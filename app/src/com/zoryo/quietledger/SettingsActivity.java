@@ -14,6 +14,9 @@ import android.widget.Toast;
 
 public class SettingsActivity extends Activity {
 
+    private static final int REQ_CSV = 1001;
+    private static final int REQ_JSON = 1002;
+
     private TextView chanBadge, dbInfo, verText, verBadge, btnCheck;
     private Switch swSecure;
 
@@ -48,6 +51,9 @@ public class SettingsActivity extends Activity {
             sp.edit().putBoolean("secure", checked).apply();
             applySecure(checked);
         });
+
+        findViewById(R.id.btnExportCsv).setOnClickListener(v -> startExport(true));
+        findViewById(R.id.btnExportJson).setOnClickListener(v -> startExport(false));
 
         findViewById(R.id.btnSeed).setOnClickListener(v -> {
             seed();
@@ -128,6 +134,40 @@ public class SettingsActivity extends Activity {
                 Toast.makeText(SettingsActivity.this, "检查失败：" + reason, Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private void startExport(boolean csv) {
+        if (Ledger.get(this).total() == 0) {
+            Toast.makeText(this, "还没有记录可以导出", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType(csv ? "text/csv" : "application/json");
+        i.putExtra(Intent.EXTRA_TITLE, Export.fileName(csv ? "csv" : "json"));
+        try {
+            startActivityForResult(i, csv ? REQ_CSV : REQ_JSON);
+        } catch (Exception e) {
+            Toast.makeText(this, "这台手机没有文件保存器，装个文件管理再试", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        final boolean csv = req == REQ_CSV;
+        final android.net.Uri uri = data.getData();
+        Toast.makeText(this, "正在导出…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                final int n = Export.write(SettingsActivity.this, uri, csv);
+                runOnUiThread(() -> Toast.makeText(this, "已导出 " + n + " 条记录", Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                final String msg = e.getClass().getSimpleName();
+                runOnUiThread(() -> Toast.makeText(this, "导出失败：" + msg, Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     private void seed() {

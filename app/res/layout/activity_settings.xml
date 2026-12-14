@@ -293,13 +293,53 @@
                     android:lineSpacingExtra="3dp" />
 
                 <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="导出是明文，商户名会被还原，别随手发到群里。建议存到手机本地的「下载」里，或者自己的网盘。"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:layout_marginTop="10dp"
+                    android:lineSpacingExtra="3dp" />
+
+                <TextView
+                    android:id="@+id/btnExportCsv"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_pill"
+                    android:gravity="center"
+                    android:text="导出 CSV（用 Excel 看）"
+                    android:textColor="@color/green"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnExportJson"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="9dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center"
+                    android:text="导出 JSON（留档备份）"
+                    android:textColor="@color/ink2"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/line"
+                    android:layout_marginTop="14dp"
+                    android:layout_marginBottom="2dp" />
+
+                <TextView
                     android:id="@+id/btnSeed"
                     android:layout_width="match_parent"
                     android:layout_height="42dp"
-                    android:layout_marginTop="13dp"
+                    android:layout_marginTop="12dp"
                     android:background="@drawable/bg_pill"
                     android:gravity="center"
-                    android:text="插入 6 条示例记录"
+                    android:text="插入示例记录"
                     android:textColor="@color/green"
                     android:textSize="13sp"
                     android:textStyle="bold" />
