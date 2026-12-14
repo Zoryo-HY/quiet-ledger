@@ -1,6 +1,7 @@
 package com.zoryo.quietledger;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -13,6 +14,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -43,6 +45,9 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.tabSettings).setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class)));
+
+        findViewById(R.id.tabCategory).setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, CategoryActivity.class)));
 
         warnBanner.setOnClickListener(v -> openListenerSettings());
     }
@@ -106,11 +111,12 @@ public class MainActivity extends Activity {
         String lastDay = null;
         try {
             while (cur.moveToNext()) {
+                long id = cur.getLong(0);
                 long ts = cur.getLong(1);
                 int cents = cur.getInt(2);
                 String channel = cur.getString(3);
-                String merchant = Crypto.decrypt(cur.getString(4));
-                if (merchant == null) merchant = "已加密";
+                String rawMerchant = Crypto.decrypt(cur.getString(4));
+                String merchant = rawMerchant == null ? "已加密" : rawMerchant;
                 String category = cur.getString(5);
                 int kind = cur.getInt(6);
 
@@ -120,7 +126,7 @@ public class MainActivity extends Activity {
                     addDayHeader(dayKey, d.getDay() == 0 ? 7 : d.getDay() + 0, ts);
                     lastDay = dayKey;
                 }
-                addRow(merchant, hm.format(d) + " · " + category + " · " + channel, cents, category, kind);
+                addRow(id, merchant, hm.format(d) + " · " + category + " · " + channel, cents, category, kind);
                 rows++;
             }
         } finally {
@@ -131,7 +137,7 @@ public class MainActivity extends Activity {
             addEmpty();
             listHint.setText("");
         } else {
-            listHint.setText("最近 " + rows + " 条");
+            listHint.setText(rows + " 条 · 长按可改分类");
         }
     }
 
@@ -152,7 +158,7 @@ public class MainActivity extends Activity {
         list.addView(tv);
     }
 
-    private void addRow(String merchant, String meta, int cents, String category, int kind) {
+    private void addRow(final long id, final String merchant, String meta, int cents, String category, int kind) {
         View row = LayoutInflater.from(this).inflate(R.layout.item_txn, list, false);
         TextView icon = row.findViewById(R.id.icon);
         TextView m = row.findViewById(R.id.merchant);
@@ -175,8 +181,34 @@ public class MainActivity extends Activity {
         } else {
             amt.setText("-" + money(cents));
             amt.setTextColor(getColor(R.color.ink));
+            row.setOnLongClickListener(v -> {
+                fixCategory(id, merchant, category);
+                return true;
+            });
         }
         list.addView(row);
+    }
+
+    /** 长按一笔改分类，改过的商户名会被记住 */
+    private void fixCategory(final long id, final String merchant, final String current) {
+        final String[] names = Rules.names();
+        int checked = 0;
+        for (int i = 0; i < names.length; i++) {
+            if (names[i].equals(current)) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("这笔算哪类？")
+                .setSingleChoiceItems(names, checked, (d, which) -> {
+                    String cat = names[which];
+                    Ledger db = Ledger.get(this);
+                    db.setCategory(id, cat);
+                    db.remember(merchant, cat);
+                    d.dismiss();
+                    refresh();
+                    Toast.makeText(this, "已改成「" + cat + "」，同类商户下次自动归这里", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void addEmpty() {

@@ -135,14 +135,22 @@ public class SettingsActivity extends Activity {
         long h = 3600_000L;
         Ledger db = Ledger.get(this);
 
+        // 一笔一笔都是常见商户，用来演示分类效果
         put(db, now - 2 * h, 990, "微信", "瑞幸咖啡");
-        put(db, now - 4 * h, 2350, "支付宝", "美团外卖");
-        put(db, now - 26 * h, 400, "支付宝", "郑州地铁");
+        put(db, now - 5 * h, 2350, "支付宝", "美团外卖");
+        put(db, now - 7 * h, 500, "微信", "蜜雪冰城");
+        put(db, now - 24 * h, 400, "支付宝", "郑州地铁");
+        put(db, now - 26 * h, 1860, "支付宝", "滴滴出行");
         put(db, now - 28 * h, 3600, "微信", "校园超市");
+        put(db, now - 30 * h, 12900, "支付宝", "淘宝");
+        put(db, now - 34 * h, 7900, "微信", "京东");
         put(db, now - 50 * h, 5000, "微信", "中国移动");
         put(db, now - 53 * h, 2500, "支付宝", "爱奇艺会员");
-        put(db, now - 76 * h, 1280, "微信", "蜜雪冰城");
+        put(db, now - 60 * h, 4500, "支付宝", "奥斯卡影城");
+        put(db, now - 76 * h, 3850, "微信", "张仲景大药房");
         put(db, now - 100 * h, 6800, "支付宝", "当当图书");
+        put(db, now - 120 * h, 16800, "微信", "海底捞");
+        put(db, now - 200 * h, 120000, "银行", "房租");
     }
 
     private void put(Ledger db, long ts, int cents, String channel, String merchant) {

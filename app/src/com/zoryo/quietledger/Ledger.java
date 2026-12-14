@@ -6,13 +6,20 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
- * 本机数据库。没有网络权限，也没有云备份，数据只落在应用私有目录里。
+ * 本机数据库。数据只落在应用私有目录里，没有云备份。
  */
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 1;
+    private static final int DB_VER = 2;
     private static final long DEDUP_WINDOW_MS = 180000L; // 三分钟内同渠道同金额视为同一笔
 
     private static Ledger instance;
@@ -28,6 +35,32 @@ public class Ledger extends SQLiteOpenHelper {
         super(ctx, DB_NAME, null, DB_VER);
     }
 
+    /** 一个分类的合计 */
+    public static final class Stat {
+        public final String category;
+        public final long cents;
+        public final int count;
+
+        Stat(String category, long cents, int count) {
+            this.category = category;
+            this.cents = cents;
+            this.count = count;
+        }
+    }
+
+    /** 某个分类下的商户合计 */
+    public static final class MerchantStat {
+        public final String name;
+        public final long cents;
+        public final int count;
+
+        MerchantStat(String name, long cents, int count) {
+            this.name = name;
+            this.cents = cents;
+            this.count = count;
+        }
+    }
+
     @Override
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE txn (" +
@@ -40,11 +73,24 @@ public class Ledger extends SQLiteOpenHelper {
                 "kind INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX idx_ts ON txn(ts)");
         db.execSQL("CREATE INDEX idx_dedup ON txn(cents, channel, ts)");
+        db.execSQL("CREATE INDEX idx_cat ON txn(category, ts)");
+        createLearn(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // v1 不涉及迁移
+        if (oldVersion < 2) {
+            createLearn(db);
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_cat ON txn(category, ts)");
+            // 老的「餐饮」统一改叫「吃饭」，和新的分类名对齐
+            db.execSQL("UPDATE txn SET category='吃饭' WHERE category='餐饮'");
+        }
+    }
+
+    private void createLearn(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS learn (" +
+                "merchant TEXT PRIMARY KEY," +
+                "category TEXT NOT NULL)");
     }
 
     /**
@@ -108,7 +154,100 @@ public class Ledger extends SQLiteOpenHelper {
                 new String[]{String.valueOf(limit)});
     }
 
+    /** 按分类汇总，金额从大到小 */
+    public List<Stat> stats(long fromTs, long toTs) {
+        List<Stat> out = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT category, SUM(cents), COUNT(*) FROM txn WHERE kind=0 AND ts>=? AND ts<? GROUP BY category",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        try {
+            while (c.moveToNext()) {
+                String cat = c.getString(0);
+                if (cat == null || cat.isEmpty()) cat = Rules.OTHER;
+                out.add(new Stat(cat, c.getLong(1), c.getInt(2)));
+            }
+        } finally {
+            c.close();
+        }
+        Collections.sort(out, new Comparator<Stat>() {
+            @Override
+            public int compare(Stat a, Stat b) {
+                return Long.compare(b.cents, a.cents);
+            }
+        });
+        return out;
+    }
+
+    /** 某个分类下花钱最多的几个商户（商户名是加密存的，所以取出来在内存里合并） */
+    public List<MerchantStat> merchantsOf(String category, long fromTs, long toTs, int limit) {
+        Map<String, long[]> map = new HashMap<>();
+        Map<String, Integer> counts = new HashMap<>();
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT merchant, cents FROM txn WHERE kind=0 AND category=? AND ts>=? AND ts<?",
+                new String[]{category, String.valueOf(fromTs), String.valueOf(toTs)});
+        try {
+            while (c.moveToNext()) {
+                String m = Crypto.decrypt(c.getString(0));
+                if (m == null || m.isEmpty()) m = "未识别商户";
+                long[] v = map.get(m);
+                if (v == null) {
+                    map.put(m, new long[]{c.getLong(1)});
+                    counts.put(m, 1);
+                } else {
+                    v[0] += c.getLong(1);
+                    counts.put(m, counts.get(m) + 1);
+                }
+            }
+        } finally {
+            c.close();
+        }
+        List<MerchantStat> out = new ArrayList<>();
+        for (Map.Entry<String, long[]> e : map.entrySet()) {
+            out.add(new MerchantStat(e.getKey(), e.getValue()[0], counts.get(e.getKey())));
+        }
+        Collections.sort(out, new Comparator<MerchantStat>() {
+            @Override
+            public int compare(MerchantStat a, MerchantStat b) {
+                return Long.compare(b.cents, a.cents);
+            }
+        });
+        if (out.size() > limit) out = new ArrayList<>(out.subList(0, limit));
+        return out;
+    }
+
+    /** 手工改过的分类会被记住，下次同一商户自动归类 */
+    public String learnedCategory(String merchant) {
+        if (merchant == null) return null;
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery("SELECT category FROM learn WHERE merchant=? LIMIT 1",
+                new String[]{merchant.trim().toLowerCase()});
+        String cat = null;
+        try {
+            if (c.moveToFirst()) cat = c.getString(0);
+        } finally {
+            c.close();
+        }
+        return cat;
+    }
+
+    public void remember(String merchant, String category) {
+        if (merchant == null || merchant.trim().isEmpty()) return;
+        ContentValues v = new ContentValues();
+        v.put("merchant", merchant.trim().toLowerCase());
+        v.put("category", category);
+        getWritableDatabase().insertWithOnConflict("learn", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public void setCategory(long id, String category) {
+        ContentValues v = new ContentValues();
+        v.put("category", category);
+        getWritableDatabase().update("txn", v, "_id=?", new String[]{String.valueOf(id)});
+    }
+
     public void clearAll() {
         getWritableDatabase().delete("txn", null, null);
+        getWritableDatabase().delete("learn", null, null);
     }
 }

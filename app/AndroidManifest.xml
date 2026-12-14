@@ -33,6 +33,11 @@
             android:exported="false"
             android:label="@string/settings" />
 
+        <activity
+            android:name=".CategoryActivity"
+            android:exported="false"
+            android:label="支出结构" />
+
         <service
             android:name=".PayListener"
             android:exported="true"

@@ -47,7 +47,14 @@ public class PayListener extends NotificationListenerService {
 
         int kind = containsAny(body, TRANSFER) ? 1 : 0;
         String merchant = merchantOf(body, channel);
-        String category = kind == 1 ? "资金往来" : Rules.classify(merchant, channel);
+        String category;
+        if (kind == 1) {
+            category = Rules.TRANSFER;
+        } else {
+            // 你手工改过的商户优先，其次才走关键词规则
+            String learned = Ledger.get(this).learnedCategory(merchant);
+            category = learned != null ? learned : Rules.classify(merchant, channel);
+        }
 
         long ts = sbn.getPostTime();
         if (ts <= 0) ts = System.currentTimeMillis();

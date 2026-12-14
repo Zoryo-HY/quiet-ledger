@@ -1,92 +1,132 @@
 package com.zoryo.quietledger;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * 商户名到分类的映射。纯本地规则，不联网。
+ *
+ * 分类分两类性质：必需（吃饭、交通、住、话费、日用、医疗）和非必需（购物、娱乐、学习、人情）。
+ * 这样一眼就能看出哪些钱是躲不掉的，哪些是自己花出去的。
+ *
+ * 匹配用「最长关键词优先」，不是按顺序撞第一个。
+ * 所以「美团单车」会落到交通（4 字命中），不会被「美团」抢到吃饭（2 字）。
  */
 public final class Rules {
 
-    private static final String[][] TABLE = {
-            // 餐饮
-            {"餐饮", "瑞幸|星巴克|麦当劳|肯德基|汉堡王|必胜客|美团|饿了么|食堂|餐厅|饭|面馆|火锅|烧烤|咖啡|奶茶|蜜雪|喜茶|茶百道|古茗|便利店|food|kfc|mcdonald|starbucks"},
-            // 交通
-            {"交通", "地铁|公交|滴滴|高德|曹操|t3|出租车|打车|加油|中石化|中石油|高铁|12306|航空|机票|单车|哈啰|青桔|停车|etc"},
-            // 购物
-            {"购物", "淘宝|天猫|京东|拼多多|唯品会|超市|百货|优衣库|名创|小米|华为|apple|苏宁|国美|商城"},
-            // 通讯
-            {"通讯", "移动|联通|电信|话费|宽带|流量"},
-            // 娱乐
-            {"娱乐", "爱奇艺|腾讯视频|优酷|芒果|b站|哔哩|网易云|qq音乐|酷狗|会员|游戏|电影|影城|ktv|票务|steam"},
-            // 居住
-            {"居住", "房租|租金|物业|水费|电费|燃气|暖气|公寓|中介"},
-            // 医疗
-            {"医疗", "医院|药|诊所|挂号|体检|口腔|眼科"},
-            // 学习
-            {"学习", "图书|书店|当当|文具|打印|复印|课程|培训|考试|学费"},
-    };
+    public static final String OTHER = "其他";
+    /** 转账、还款这类不算支出 */
+    public static final String TRANSFER = "资金往来";
+
+    public static final class Cat {
+        public final String name;
+        public final boolean need;
+        public final String glyph;
+        public final int bg;
+        public final int fg;
+
+        Cat(String name, boolean need, String glyph, int bg, int fg) {
+            this.name = name;
+            this.need = need;
+            this.glyph = glyph;
+            this.bg = bg;
+            this.fg = fg;
+        }
+    }
+
+    private static final List<Cat> CATS = new ArrayList<>();
+    private static final Map<String, Cat> BY_NAME = new HashMap<>();
+    /** 关键词 -> 分类，最长命中优先 */
+    private static final Map<String, String> KEY = new LinkedHashMap<>();
+
+    static {
+        add("吃饭", true, "饭", 0xFFFFF1EC, 0xFFC05621,
+                "美团|饿了么|外卖|瑞幸|星巴克|库迪|麦当劳|肯德基|kfc|mcdonald|汉堡王|必胜客|德克士|华莱士|海底捞|火锅|烧烤|串串|麻辣烫|米线|拉面|面馆|沙县|黄焖鸡|螺蛳粉|牛肉面|小吃|快餐|食堂|餐厅|饭店|酒楼|早餐|午餐|晚餐|夜宵|奶茶|蜜雪|喜茶|茶百道|古茗|沪上阿姨|霸王茶姬|奈雪|书亦|益禾堂|咖啡|面包|蛋糕|烘焙|饼|粥|包子|饺子|生煎|水果|果蔬|菜市场|买菜|生鲜|食品|清真|零食|food|cafe|coffee");
+        add("交通", true, "行", 0xFFEAF2FF, 0xFF2B5FA8,
+                "地铁|公交|轨道交通|滴滴|花小猪|曹操|t3出行|高德打车|首汽|出租车|网约车|打车|顺风车|加油|中国石化|中石化|中国石油|中石油|壳牌|充电桩|停车|高速|etc|单车|哈啰|青桔|美团单车|共享|12306|铁路|高铁|火车|动车|机票|航空|航班|机场|车票|船票|地铁卡|公交卡|保养|洗车|修车|违章|年检|车险|etc.");
+        add("居住", true, "住", 0xFFE9F7F1, 0xFF0E7D5B,
+                "房租|租房|租金|押金|物业费|物业|水费|电费|燃气|煤气|天然气|暖气|取暖|公寓|中介|房东|水电|装修|家具|家居|家政|保洁");
+        add("通讯", true, "讯", 0xFFE7F5F8, 0xFF2E7D8F,
+                "中国移动|中国联通|中国电信|移动|联通|电信|广电|话费|流量|宽带|网费|5g|充值话费|手机费");
+        add("日用", true, "用", 0xFFEFF3E5, 0xFF5C6B2E,
+                "超市|便利店|全家|7-11|711|罗森|便利蜂|美宜佳|沃尔玛|大润发|永辉|盒马|华润万家|物美|家乐福|丹尼斯|胖东来|日用品|百货|洗护|洗发|沐浴|牙膏|纸巾|抽纸|清洁|洗衣|干洗|理发|剪发|美容美发|药店日用|五金|杂货|菜篮子");
+        add("医疗", true, "医", 0xFFFFECEF, 0xFFB03A48,
+                "医院|人民医院|中心医院|附属医院|药房|药店|大药房|医药|诊所|卫生院|卫生室|挂号|门诊|急诊|住院|体检|口腔|牙科|牙医|眼科|骨科|中医|针灸|康复|医疗|疾控|疫苗|保健");
+        add("购物", false, "购", 0xFFFDF3E3, 0xFF9A6A16,
+                "淘宝|天猫|京东|拼多多|唯品会|闲鱼|得物|抖音商城|快手小店|苏宁|国美|商城|旗舰店|专卖店|优衣库|名创优品|小米|华为|荣耀|苹果|apple|store|数码|手机|耳机|笔记本|相机|家电|电器|服装|服饰|鞋|运动户外|箱包|美妆|护肤|化妆品|屈臣氏|丝芙兰|母婴|玩具|乐高|宠物|鲜花|家纺|珠宝|眼镜");
+        add("娱乐", false, "娱", 0xFFF1EDFF, 0xFF5B43A8,
+                "爱奇艺|腾讯视频|优酷|芒果tv|哔哩|b站|bilibili|网易云|qq音乐|酷狗|酷我|喜马拉雅|会员|订阅|游戏|steam|epic|米哈游|原神|王者荣耀|点券|电影|影城|影院|ktv|演出|演唱会|话剧|票务|大麦|猫眼|淘票票|剧本杀|密室|桌游|台球|棋牌|健身|健身房|游泳|球馆|滑雪|露营|旅游|门票|景区|酒店|民宿");
+        add("学习", false, "学", 0xFFE8F1F8, 0xFF3B6E8F,
+                "图书|书店|当当|新华书店|文具|晨光|打印|复印|课程|培训|考试|报名费|学费|网课|教育|学院|大学|讲座|资料|四六级|考研|题库|自习");
+        add("人情", false, "情", 0xFFFFEDF3, 0xFFB0466A,
+                "红包|礼金|随礼|份子|礼物|礼品|花店|打赏|捐款|公益|孝敬|给爸妈");
+
+        // 兜底分类不在关键词表里，命中不到就是它
+        Cat other = new Cat(OTHER, false, "其", 0xFFF3F5F8, 0xFF5A6472);
+        CATS.add(other);
+        BY_NAME.put(OTHER, other);
+    }
 
     private Rules() {
     }
 
+    private static void add(String name, boolean need, String glyph, int bg, int fg, String keys) {
+        Cat c = new Cat(name, need, glyph, bg, fg);
+        CATS.add(c);
+        BY_NAME.put(name, c);
+        for (String k : keys.split("\\|")) {
+            String kk = k.trim().toLowerCase();
+            if (!kk.isEmpty()) KEY.put(kk, name);
+        }
+    }
+
+    /** 按最长关键词命中，命中不到归入其他 */
     public static String classify(String merchant, String channel) {
         String s = (merchant == null ? "" : merchant).toLowerCase();
-        for (String[] row : TABLE) {
-            String[] keys = row[1].split("\\|");
-            for (String k : keys) {
-                if (!k.isEmpty() && s.contains(k)) {
-                    return row[0];
-                }
+        String best = null;
+        int bestLen = 0;
+        for (Map.Entry<String, String> e : KEY.entrySet()) {
+            String k = e.getKey();
+            if (k.length() > bestLen && s.contains(k)) {
+                best = e.getValue();
+                bestLen = k.length();
             }
         }
-        if (channel != null && channel.contains("微信")) {
-            return "其他";
-        }
-        return "其他";
+        return best == null ? OTHER : best;
     }
 
-    /** 分类图标里显示的字 */
+    public static List<Cat> all() {
+        return CATS;
+    }
+
+    /** 用于「改分类」的选择列表 */
+    public static String[] names() {
+        String[] a = new String[CATS.size()];
+        for (int i = 0; i < CATS.size(); i++) a[i] = CATS.get(i).name;
+        return a;
+    }
+
+    public static Cat cat(String name) {
+        Cat c = BY_NAME.get(name);
+        return c == null ? BY_NAME.get(OTHER) : c;
+    }
+
+    public static boolean isNeed(String category) {
+        return cat(category).need;
+    }
+
     public static String glyph(String category) {
-        if (category == null) return "其";
-        switch (category) {
-            case "餐饮": return "餐";
-            case "交通": return "交";
-            case "购物": return "购";
-            case "通讯": return "通";
-            case "娱乐": return "娱";
-            case "居住": return "住";
-            case "医疗": return "医";
-            case "学习": return "学";
-            default: return "其";
-        }
+        return cat(category).glyph;
     }
 
-    /** 图标底色，浅色系，和整体配色一致 */
     public static int color(String category) {
-        if (category == null) return 0xFFF3F5F8;
-        switch (category) {
-            case "餐饮": return 0xFFFFF1EC;
-            case "交通": return 0xFFEAF2FF;
-            case "购物": return 0xFFFDF3E3;
-            case "通讯": return 0xFFEAF2FF;
-            case "娱乐": return 0xFFF1EDFF;
-            case "居住": return 0xFFE9F7F1;
-            case "医疗": return 0xFFFFECEF;
-            case "学习": return 0xFFEFF3E5;
-            default: return 0xFFF3F5F8;
-        }
+        return cat(category).bg;
     }
 
     public static int colorOfGlyph(String category) {
-        if (category == null) return 0xFF5A6472;
-        switch (category) {
-            case "餐饮": return 0xFFC05621;
-            case "交通": return 0xFF2B5FA8;
-            case "购物": return 0xFF9A6A16;
-            case "通讯": return 0xFF2B5FA8;
-            case "娱乐": return 0xFF5B43A8;
-            case "居住": return 0xFF0E7D5B;
-            case "医疗": return 0xFFB03A48;
-            case "学习": return 0xFF5C6B2E;
-            default: return 0xFF5A6472;
-        }
+        return cat(category).fg;
     }
 }

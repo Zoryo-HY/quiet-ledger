@@ -195,6 +195,23 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/tabCategory"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="分类"
+                android:textColor="@color/ink3"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/tabSettings"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
