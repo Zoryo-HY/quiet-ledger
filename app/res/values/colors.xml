@@ -17,4 +17,5 @@
     <color name="icon_bg">#FF16181A</color>
     <color name="icon_paper">#FFFAF9F7</color>
     <color name="icon_gold">#FFC9A227</color>
+    <color name="transparent">#00000000</color>
 </resources>
