@@ -50,52 +50,87 @@ public final class Update {
         }
     }
 
-    private static long versionCode(Context c) {
+    /** 下载页，检查更新连不上时给用户一个手动出路 */
+    public static final String RELEASES_URL = "https://github.com/" + OWNER + "/" + REPO + "/releases/latest";
+
+    /**
+     * 系统下载器走的是 objects.githubusercontent.com，比 github.com 更容易被卡。
+     * 下载失败时别只弹个 Toast 就完了，给一个能点开浏览器自己下的出口。
+     */
+    static void offerManual(final Activity act, String reason) {
         try {
-            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
-            if (Build.VERSION.SDK_INT >= 28) return pi.getLongVersionCode();
-            return pi.versionCode;
+            new android.app.AlertDialog.Builder(act)
+                    .setTitle("自动下载没成功")
+                    .setMessage(reason + "\n\n可以打开下载页手动装一次，装完之后的更新就能走外面这套流程了。")
+                    .setNegativeButton("知道了", null)
+                    .setPositiveButton("打开下载页", (d, w) -> {
+                        try {
+                            act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL)));
+                        } catch (Exception ignored) {
+                            Toast.makeText(act, "没有可用的浏览器", Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .show();
+        } catch (Exception e) {
+            Toast.makeText(act, reason, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /**
+     * 逐段比较版本号，返回负数表示 a 更旧。
+     *
+     * <p>这里刻意不拿 versionCode 比大小。versionCode 是构建脚本算出来的，算法规矩一改
+     * （xv 位从两位放大到三位那次），老包的 code 就反过来比新包大，更新检查会永远
+     * 认为「已是最新」。版本名 1.6.4 这种写法是发给用户看的，不会跟着构建脚本漂。
+     */
+    static int compare(String a, String b) {
+        String[] x = norm(a);
+        String[] y = norm(b);
+        int n = Math.max(x.length, y.length);
+        for (int i = 0; i < n; i++) {
+            long p = i < x.length ? num(x[i]) : 0;
+            long q = i < y.length ? num(y[i]) : 0;
+            if (p != q) return p < q ? -1 : 1;
+        }
+        return 0;
+    }
+
+    private static String[] norm(String v) {
+        String s = v == null ? "0" : v.trim().toLowerCase();
+        if (s.startsWith("v")) s = s.substring(1);
+        // 去掉 -beta 之类的尾巴，只留数字段
+        s = s.replaceAll("[^0-9.]", "");
+        if (s.isEmpty()) s = "0";
+        return s.split("\\.");
+    }
+
+    private static long num(String s) {
+        if (s == null || s.isEmpty()) return 0;
+        try {
+            return Long.parseLong(s);
         } catch (Exception e) {
             return 0;
         }
     }
 
-    /** v1.2.3 这样的标签转成数字，方便比大小 */
-    static long parseCode(String tag) {
-        if (tag == null) return 0;
-        String s = tag.trim().toLowerCase().replace("v", "");
-        String[] parts = s.split("\\.");
-        long code = 0;
-        for (int i = 0; i < 3; i++) {
-            long n = 0;
-            if (i < parts.length) {
-                String p = parts[i].replaceAll("[^0-9]", "");
-                if (!p.isEmpty()) {
-                    try {
-                        n = Long.parseLong(p);
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-            code = code * 100 + n;
-        }
-        return code;
-    }
-
     public static void check(final Activity act, final Callback cb) {
-        final long local = versionCode(act);
+        final String localName = versionName(act);
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
                 URL u = new URL(API);
                 conn = (HttpURLConnection) u.openConnection();
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(8000);
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(12000);
                 conn.setRequestProperty("Accept", "application/vnd.github+json");
                 conn.setRequestProperty("User-Agent", "QuietLedger");
                 int code = conn.getResponseCode();
                 if (code == 404) {
                     post(act, () -> cb.onFail("还没发布过版本"));
+                    return;
+                }
+                if (code == 403 || code == 429) {
+                    post(act, () -> cb.onFail("GitHub 今天给这个网络的查询次数用完了，过一会儿再试"));
                     return;
                 }
                 if (code != 200) {
@@ -126,14 +161,21 @@ public final class Update {
                 final String fUrl = url;
                 final String fTag = tag;
                 final String fNotes = notes;
-                long remote = parseCode(tag);
-                if (remote > local && fUrl != null) {
+                if (compare(fTag, localName) > 0 && fUrl != null) {
                     post(act, () -> cb.onNewer(fTag, fUrl, fNotes));
                 } else {
                     post(act, () -> cb.onLatest(fTag));
                 }
             } catch (Exception e) {
-                final String msg = e.getClass().getSimpleName();
+                // 连不上 api.github.com 在国内很常见，把话说清楚，别只丢个 UnknownHostException
+                final String msg;
+                if (e instanceof java.net.SocketTimeoutException) {
+                    msg = "连 GitHub 超时了，网络可能不太通";
+                } else if (e instanceof java.net.UnknownHostException) {
+                    msg = "解析不到 GitHub 的地址，可能是网络限制";
+                } else {
+                    msg = "连不上 GitHub（" + e.getClass().getSimpleName() + "）";
+                }
                 post(act, () -> cb.onFail(msg));
             } finally {
                 if (conn != null) conn.disconnect();
@@ -162,7 +204,7 @@ public final class Update {
             Toast.makeText(act, "开始下载，完成后会自动弹出安装", Toast.LENGTH_SHORT).show();
             poll(act, dm, id, 0);
         } catch (Exception e) {
-            Toast.makeText(act, "下载失败：" + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+            offerManual(act, "下载没能开始（" + e.getClass().getSimpleName() + "）");
         }
     }
 
@@ -183,7 +225,7 @@ public final class Update {
                         return;
                     }
                     if (status == DownloadManager.STATUS_FAILED) {
-                        Toast.makeText(act, "下载失败，稍后再试", Toast.LENGTH_LONG).show();
+                        offerManual(act, "系统下载器报告失败，通常是网络把 GitHub 的下载域名挡了。");
                         return;
                     }
                 }

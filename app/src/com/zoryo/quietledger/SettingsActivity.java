@@ -226,7 +226,19 @@ public class SettingsActivity extends BaseActivity {
                 btnCheck.setEnabled(true);
                 btnCheck.setText("检查更新");
                 verBadge.setText("检查失败");
-                Toast.makeText(SettingsActivity.this, "检查失败：" + reason, Toast.LENGTH_LONG).show();
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle("没能连上 GitHub")
+                        .setMessage(reason + "\n\n检查更新需要访问 GitHub，国内网络时通时断，这不是 App 本身的问题。"
+                                + "\n\n可以直接打开的下载页，看最新一版的安装包。")
+                        .setNegativeButton("知道了", null)
+                        .setPositiveButton("打开下载页", (d, w) -> {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Update.RELEASES_URL)));
+                            } catch (Exception ignored) {
+                                Toast.makeText(SettingsActivity.this, "没有可用的浏览器", Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                        .show();
             }
         });
     }
