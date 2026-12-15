@@ -166,7 +166,9 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private String probeText() {
-        List<Ledger.Probe> list = Ledger.get(this).recentProbes(20);
+        // 50 条而不是 20：真实通知样本现在只有一两笔，解析规则改一句就得让用户重新截图，
+        // 一次多带点回去，能少来回几轮
+        List<Ledger.Probe> list = Ledger.get(this).recentProbes(50);
         if (list.isEmpty()) return "还没有任何记录。";
         SimpleDateFormat f = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
         StringBuilder sb = new StringBuilder();

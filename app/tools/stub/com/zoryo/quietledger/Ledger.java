@@ -17,6 +17,10 @@ public class Ledger {
         return 0;
     }
 
+    public String merchantById(long id) {
+        return "";
+    }
+
     public long addImported(long ts, int cents, String channel, String merchant, String category,
                             int kind, boolean suspect, String orderNo, int batchId) {
         return 1;

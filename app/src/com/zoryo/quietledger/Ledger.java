@@ -20,7 +20,7 @@ import java.util.Map;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 5;
+    private static final int DB_VER = 6;
     /**
      * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
      * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
@@ -118,6 +118,15 @@ public class Ledger extends SQLiteOpenHelper {
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_sig ON txn(sig)");
             createSources(db);
         }
+        if (oldVersion < 6) {
+            // 同一个订单号在同一来源里只能出现一次，防止把同一份账单连导两遍。
+            // 先删普通索引再建唯一索引：老库里如果已经有重复行，建索引会失败，
+            // 所以先清掉重复的（保留最早的一条），再建。
+            db.execSQL("DROP INDEX IF EXISTS idx_src_order");
+            db.execSQL("DELETE FROM transaction_sources WHERE order_no IS NOT NULL AND _id NOT IN " +
+                    "(SELECT MIN(_id) FROM transaction_sources WHERE order_no IS NOT NULL GROUP BY source, order_no)");
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_src_order ON transaction_sources(source, order_no)");
+        }
     }
 
     /**
@@ -133,7 +142,9 @@ public class Ledger extends SQLiteOpenHelper {
                 "order_no TEXT," +
                 "seen_at INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_src_txn ON transaction_sources(txn_id)");
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_src_order ON transaction_sources(source, order_no)");
+        // 唯一：(同一来源 + 同一订单号) 只该有一条。重复导入同一份账单时靠它兜底，
+        // 而不是靠上层每次都记得先查一遍。order_no 为空的行 SQLite 不管，正好——通知记的账没有订单号。
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_src_order ON transaction_sources(source, order_no)");
     }
 
     private void createLearn(SQLiteDatabase db) {
@@ -222,7 +233,7 @@ public class Ledger extends SQLiteOpenHelper {
         if (batchId != null) v.put("batch_id", batchId);
         if (orderNo != null && !orderNo.isEmpty()) v.put("order_no", orderNo);
         v.put("seen_at", seenAt);
-        db.insert("transaction_sources", null, v);
+        db.insertWithOnConflict("transaction_sources", null, v, SQLiteDatabase.CONFLICT_IGNORE);
     }
 
     /** 这个订单号以前导过吗，返回对应的 txn id，没有返回 0 */
@@ -255,6 +266,20 @@ public class Ledger extends SQLiteOpenHelper {
             c.close();
         }
         return id;
+    }
+
+    /** 取一笔账的商户名（已解密）。账单对账时用来判断「同金额的那笔是不是同一家店」 */
+    public String merchantById(long id) {
+        if (id <= 0) return "";
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT merchant FROM txn WHERE _id=? LIMIT 1", new String[]{String.valueOf(id)});
+        String m = "";
+        try {
+            if (c.moveToFirst()) m = Crypto.decrypt(c.getString(0));
+        } finally {
+            c.close();
+        }
+        return m == null ? "" : m;
     }
 
     /**

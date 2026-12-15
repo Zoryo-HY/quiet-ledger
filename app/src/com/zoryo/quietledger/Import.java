@@ -204,17 +204,18 @@ public final class Import {
                 r.willMerge++;
                 continue;
             }
-            // L2：金额相同、时间在 5 分钟内，多半正是通知记过的那笔，补个来源就行
+            // L2：金额相同、时间在 5 分钟内。这时候还要看两家店对不对得上——
+            // 同一个 5 分钟里，18 块的奶茶和 18 块的打车完全可能是两笔。
             long near = db.idNear(it.cents, it.ts - 5 * 60 * 1000L, it.ts + 5 * 60 * 1000L);
-            if (near > 0) {
+            if (near > 0 && sameMerchant(db.merchantById(near), it.merchant)) {
                 it.state = 1;
                 it.existId = near;
                 it.why = "库里已经有一笔金额时间都对得上的";
                 r.willMerge++;
                 continue;
             }
-            // L3：金额相同、同一天，可能是同一笔但时间差得多（通知延迟、跨零点），
-            // 不替用户决定，导进去并标成「疑似重复」，界面上能看见
+            // L3：金额相同、前后半天内，可能是同一笔但时间差得多（通知延迟、跨零点），
+            // 也可能是完全不同的两笔。不替用户决定，导进去并标成「疑似重复」，界面上能看见
             long sameDay = db.idNear(it.cents, it.ts - 12 * 3600 * 1000L, it.ts + 12 * 3600 * 1000L);
             if (sameDay > 0) {
                 it.state = 2;
@@ -226,6 +227,28 @@ public final class Import {
             it.state = 0;
             r.willAdd++;
         }
+    }
+
+    /**
+     * 库里那笔和账单这条是不是同一家店。
+     *
+     * <p>不能一刀切要求商户相同：通知侧取到的商户名经常是「微信支付」「银行卡消费」
+     * 这种毫无信息量的词，跟账单里的「星巴克」永远对不上，严格比较会让 L2 几乎不命中，
+     * 全部滑到「疑似重复」。所以只在两边都有实义商户名时才认这个条件。
+     */
+    public static boolean sameMerchant(String a, String b) {
+        String x = a == null ? "" : a.trim();
+        String y = b == null ? "" : b.trim();
+        if (x.isEmpty() || y.isEmpty()) return true;
+        if (weakMerchant(x) || weakMerchant(y)) return true;
+        return x.contains(y) || y.contains(x);
+    }
+
+    /** 这个名字有信息量吗。「微信支付」「云闪付」以及两三个字的短名，都当作没法比 */
+    static boolean weakMerchant(String s) {
+        if (s.length() <= 3) return true;
+        return s.contains("支付") || s.contains("银行卡") || s.contains("消费")
+                || s.contains("转账") || s.contains("微信") || s.contains("支付宝") || s.contains("云闪付");
     }
 
     /** 第三步：按用户确认的结果写库 */

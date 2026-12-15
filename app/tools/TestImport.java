@@ -20,8 +20,23 @@ public class TestImport {
         fail += checkAlipay("GBK", Charset.forName("GBK"));
         fail += checkXlsx();
         fail += checkZipCsv();
+        fail += checkSameMerchant();
         System.out.println(fail == 0 ? "\nALL PASS" : "\n" + fail + " FAILED");
         if (fail > 0) System.exit(1);
+    }
+
+    /** L2 的商户条件：只有两边都有实义名字时才生效，通知侧那种「微信支付」不当证据 */
+    private static int checkSameMerchant() {
+        System.out.println("=== 商户比较（L2 去重条件）===");
+        int fail = 0;
+        fail += expect("两边同名", true, Import.sameMerchant("星巴克", "星巴克"));
+        fail += expect("账单名更长", true, Import.sameMerchant("瑞幸", "瑞幸咖啡(焦作店)"));
+        fail += expect("根本是两家", false, Import.sameMerchant("星巴克咖啡", "瑞幸咖啡店"));
+        fail += expect("通知侧无信息量", true, Import.sameMerchant("微信支付", "星巴克"));
+        fail += expect("银行兜底名", true, Import.sameMerchant("银行卡消费", "某某超市"));
+        fail += expect("空的那边不比", true, Import.sameMerchant("", "某某超市"));
+        fail += expect("短名不比", true, Import.sameMerchant("星巴克", "肯德基"));
+        return fail;
     }
 
     /** 微信「用于个人对账」给的是 xlsx，这条路径必须能跑 */
