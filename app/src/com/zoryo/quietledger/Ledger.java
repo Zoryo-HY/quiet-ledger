@@ -24,7 +24,7 @@ import java.util.Set;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 12;
+    private static final int DB_VER = 13;
     /**
      * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
      * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
@@ -165,8 +165,16 @@ public class Ledger extends SQLiteOpenHelper {
         if (oldVersion >= 11 && oldVersion < 12) {
             // 11 版的 fixed 直接拿密文商户名当唯一键。txn 的商户名是逐条加密的，
             // 同一个「房租」每次密文都不一样，于是三个月被拆成三条互不相干的行，
-            // 永远凑不够「连续三个月」。12 版加一列明文 mkey 专供分组和唯一索引，
+            // 永远凑不够「连续三个月」。12 版加一列 mkey 专供分组和唯一索引，
             // merchant 仍然只存密文。fixed 是纯派生数据，重建不影响任何账目。
+            db.execSQL("DROP TABLE IF EXISTS fixed");
+            createFixed(db);
+        }
+        if (oldVersion < 13) {
+            // 12 版的 mkey 存的是明文商户名，等于把 merchant 那列的加密绕开了。
+            // 13 版改成 HMAC-SHA256(设备密钥, 归一化商户名) 的十六进制，64 个字符，
+            // 既稳定可分组，又推不回原名。表结构没变，但已有的行全是明文，只能重建。
+            // 依然是纯派生数据：删掉重扫，账目一个字节不动。
             db.execSQL("DROP TABLE IF EXISTS fixed");
             createFixed(db);
         }
@@ -204,8 +212,9 @@ public class Ledger extends SQLiteOpenHelper {
     private void createFixed(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS fixed (" +
                 "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
-                // mkey：明文的商户名，只用来分组和唯一索引。txn.merchant 是逐条加密的，
-                // 同一商户每次密文都不同，拿密文当键等于永远认不出重复项。
+                // mkey：分组键 = HMAC-SHA256(设备密钥, 归一化商户名)，64 位十六进制。
+                // 不能拿 txn.merchant 分组——那是逐条加密的，同一商户每次密文都不同；
+                // 也不能存明文商户名，那等于把 merchant 那列的加密绕开。
                 "mkey TEXT NOT NULL," +
                 // merchant：密文，和 txn 表一样只落密文，界面显示时才解
                 "merchant TEXT NOT NULL," +
@@ -289,6 +298,9 @@ public class Ledger extends SQLiteOpenHelper {
      * <p>用户已经确认或排除的项不删，那是他的决定，下次扫描不会又冒出来。
      */
     public int scanFixed() {
+        // 分组键先探一下。设备不支持 HMAC 密钥时直接退出：宁可这个功能不出候选，
+        // 也绝不退回去把明文商户名写进库里。
+        if (Crypto.mkey("probe") == null) return 0;
         SQLiteDatabase db = getWritableDatabase();
         Map<String, Acc> map = new LinkedHashMap<>();
         Cursor c = db.rawQuery(
@@ -328,8 +340,13 @@ public class Ledger extends SQLiteOpenHelper {
             // 账里根本没有这笔，卡上还写着「每月 ¥1,200」。以 txn 里真实存在的
             // 「商户 + 金额」组合为准，对不上的行一律删掉——已确认的也删，
             // 它指向的那笔账已经不存在了，留着只是在骗人。
+            // 幽灵判定的键必须和写进去的键一模一样，否则每一条都会被判成幽灵。
+            // fixed 里存的是 HMAC，这里就不能拿明文商户名去比。
             java.util.Set<String> alive = new java.util.HashSet<>();
-            for (Acc a : map.values()) alive.add(a.merchant + "\u0001" + a.cents);
+            for (Acc a : map.values()) {
+                String mk = Crypto.mkey(a.merchant);
+                if (mk != null) alive.add(mk + "\u0001" + a.cents);
+            }
             List<Long> dead = new ArrayList<>();
             Cursor fc = db.rawQuery("SELECT _id, mkey, cents FROM fixed", null);
             try {
@@ -348,8 +365,10 @@ public class Ledger extends SQLiteOpenHelper {
                 if (a.months.size() < 3) continue;
                 if (a.last - a.first > 150L * 86_400_000L) continue;
                 if (FIXED_SKIP.equals(a.category)) continue;
+                String mk = Crypto.mkey(a.merchant);
+                if (mk == null) continue;
                 ContentValues v = new ContentValues();
-                v.put("mkey", a.merchant);
+                v.put("mkey", mk);
                 v.put("merchant", Crypto.encrypt(a.merchant));
                 v.put("category", a.category);
                 v.put("cents", a.cents);

@@ -196,20 +196,51 @@ def main():
     row = old.execute("SELECT merchant_src, category_src FROM txn WHERE sig='SIG-C'").fetchone()
     check("新写入的行来源默认 (0,0)", (0, 0), row)
 
-    # ---- 6. 固定支出表（v11 起）：键必须是明文 ----
-    # 踩过的坑：第一版拿 txn.merchant 的密文当唯一键，而商户名是逐条加密的，
-    # 同一个「房租」三个月三条密文全不一样，于是永远凑不够连续三个月。
-    # 这里把「mkey 存在、索引建在 mkey 上、扫描前先解密」三条钉死，防止回退。
-    print("\n=== 固定支出表的键 ===")
-    check("fixed 表有明文列 mkey", True, "mkey TEXT NOT NULL" in src)
-    check("唯一索引建在 mkey 上而不是密文上", True,
+    # ---- 6. 固定支出的分组键（v12 起有 mkey，v13 起改为 HMAC）----
+    # 踩过两次坑，一次是拿密文当键（同一商户每条密文都不同，永远凑不够三个月），
+    # 一次是拿明文商户名当键（等于把 merchant 那列的 AES 加密绕开）。
+    # 现在钉死在这套约定上：键是 HMAC 输出，不是明文也不是裸哈希。
+    CRYPTO = os.path.join(HERE, "..", "src", "com", "zoryo", "quietledger", "Crypto.java")
+    with open(CRYPTO, encoding="utf-8") as f:
+        crypto_src = f.read()
+
+    print("\n=== 固定支出的分组键（v13：HMAC）===")
+    check("fixed 表仍有 mkey 列且非空", True, "mkey TEXT NOT NULL" in src)
+    check("唯一索引建在 (mkey, cents) 上", True,
           re.search(r"idx_fixed_key\s+ON\s+fixed\(mkey,\s*cents\)", src) is not None)
-    check("scanFixed 分组前先解密商户名", True,
+    check("扫描前先解密商户名（拿明文去算 HMAC）", True,
           re.search(r"String m = Crypto\.decrypt\(c\.getString\(0\)\)", src) is not None)
-    check("展示前也解密（只落密文）", True,
+    check("展示前也解密（fixed 只落密文）", True,
           re.search(r"new Fixed\(c\.getLong\(0\), Crypto\.decrypt\(c\.getString\(1\)\)", src) is not None)
-    check("v11 的旧表在升级时被丢弃重建", True,
-          re.search(r"DROP TABLE IF EXISTS fixed", src) is not None)
+
+    # 反例：这两个写法任何一个回来，都说明隐私又漏了
+    check("不再把明文商户名写进 mkey", False, 'v.put("mkey", a.merchant)' in src)
+    check("mkey 由 Crypto.mkey() 生成", True,
+          re.search(r'v\.put\("mkey",\s*mk\)', src) is not None)
+    check("幽灵判定也走 HMAC（和写入的键同源）", True,
+          re.search(r'for \(Acc a : map\.values\(\)\) \{\s*String mk = Crypto\.mkey\(a\.merchant\);\s*if \(mk != null\) alive\.add', src) is not None)
+
+    print("\n=== 分组键的算法约定 ===")
+    check("用的是 HmacSHA256", True, 'Mac.getInstance("HmacSHA256")' in crypto_src)
+    check("密钥走 Keystore，用途只有签名", True,
+          "KEY_ALGORITHM_HMAC_SHA256" in crypto_src
+          and "KeyProperties.PURPOSE_SIGN" in crypto_src)
+    check("mkey 路径里没有裸哈希（MessageDigest 不该出现）", False,
+          "MessageDigest" in crypto_src)
+    check("密钥别名和加密密钥分开", True,
+          'MKEY_ALIAS = "quiet_ledger_mkey_v1"' in crypto_src)
+    check("输出是十六进制而不是原文", True,
+          re.search(r"static String hex\(byte\[\] b\)", crypto_src) is not None)
+    check("商户名先归一化再算", True,
+          re.search(r'replaceAll\("\\\\s\+", " "\)', crypto_src) is not None)
+
+    print("\n=== 不支持时的降级 ===")
+    check("算不出键就直接放弃扫描，不回退存明文", True,
+          re.search(r'if \(Crypto\.mkey\("probe"\) == null\) return 0;', src) is not None)
+
+    print("\n=== 表的生命周期 ===")
+    check("v13 升级时丢弃旧 fixed 重建", True,
+          re.search(r"if \(oldVersion < 13\) \{.*?DROP TABLE IF EXISTS fixed", src, re.S) is not None)
     check("清空所有记录时一并清 fixed", True,
           re.search(r'public void clearAll\(\).*?db\.delete\("fixed"', src, re.S) is not None)
     check("恢复备份时一并清 fixed", True,
