@@ -36,14 +36,26 @@ public class PayListener extends NotificationListenerService {
     /** 兜底判据：正文里出现这些词，才认为这条通知跟钱有关，聊天消息不会进自检日志 */
     private static final String[] PAY_HINT = {"支付", "付款", "消费", "扣款", "已扣", "转账", "收款", "到账", "入账", "账单", "退款", "退回"};
 
+    /**
+     * onNotificationPosted 跑在系统主线程上，卡住它等于卡住整个通知栏。
+     * 主线程只做最少的活（认渠道、拿通知对象、拿时间戳），解析和写库全丢到这个单线程队列里。
+     * 单线程而不是线程池：保证同一时刻只有一个通知在写库，重复判定的查询和插入不会交错。
+     */
+    private static final java.util.concurrent.ExecutorService WORKER =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null || sbn.getNotification() == null) return;
-        String pkg = sbn.getPackageName();
-        String channel = channelOf(pkg);
+        String channel = channelOf(sbn.getPackageName());
         if (channel == null) return;
+        // 通知对象只是数据，跨线程读是安全的；这里不做任何字符串处理和数据库操作
+        final Notification n = sbn.getNotification();
+        final long postTime = sbn.getPostTime();
+        WORKER.execute(() -> handle(channel, n, postTime));
+    }
 
-        Notification n = sbn.getNotification();
+    private void handle(String channel, Notification n, long postTime) {
         String body = flatten(n);
         if (body.isEmpty()) return;
 
@@ -55,7 +67,7 @@ public class PayListener extends NotificationListenerService {
         // 微信的聊天消息也从 com.tencent.mm 来，这里必须先挡掉，否则自检日志会被聊天刷满
         if (cents <= 0 && !incoming && !containsAny(body, PAY_HINT)) return;
 
-        long ts = sbn.getPostTime();
+        long ts = postTime;
         if (ts <= 0) ts = System.currentTimeMillis();
 
         Ledger db = Ledger.get(this);

@@ -498,4 +498,74 @@ public class Ledger extends SQLiteOpenHelper {
         db.delete("learn", null, null);
         db.delete("probe", null, null);
     }
+
+    // ---- 备份与恢复用 ----
+
+    /** 全量导出，商户与备注已解密成明文，交给 Backup 重新加密 */
+    public java.util.List<Row> allRows() {
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery("SELECT " + COLS + " FROM txn ORDER BY ts ASC", null);
+        java.util.List<Row> out = new java.util.ArrayList<>();
+        try {
+            while (c.moveToNext()) {
+                String m = Crypto.decrypt(c.getString(4));
+                String nt = Crypto.decrypt(c.getString(8));
+                out.add(new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
+                        m == null ? "" : m, c.getString(5), c.getInt(6),
+                        c.getInt(7) == 1, nt == null ? "" : nt, c.getInt(9) == 1));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** 学到的分类，merchant 本来就是明文小写，直接搬 */
+    public java.util.List<String[]> allLearned() {
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery("SELECT merchant, category FROM learn", null);
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        try {
+            while (c.moveToNext()) out.add(new String[]{c.getString(0), c.getString(1)});
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /**
+     * 恢复：整库替换。走一个事务，中途出错就全部回滚，不会留下半套账。
+     * 商户名和备注在这里重新用本机的 Keystore 密钥加密——备份文件里是明文（整体加密过），
+     * 换到新手机上也能被新手机的密钥重新封上。
+     */
+    public void replaceAll(java.util.List<Row> rows, java.util.List<String[]> learned) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("txn", null, null);
+            db.delete("learn", null, null);
+            for (Row r : rows) {
+                ContentValues v = new ContentValues();
+                v.put("ts", r.ts);
+                v.put("cents", r.cents);
+                v.put("channel", r.channel);
+                v.put("merchant", Crypto.encrypt(r.merchant == null ? "" : r.merchant));
+                v.put("category", r.category);
+                v.put("kind", r.kind);
+                v.put("suspect", r.suspect ? 1 : 0);
+                v.put("note", r.note == null || r.note.isEmpty() ? null : Crypto.encrypt(r.note));
+                v.put("in_expense", r.inExpense ? 1 : 0);
+                db.insert("txn", null, v);
+            }
+            for (String[] p : learned) {
+                ContentValues v = new ContentValues();
+                v.put("merchant", p[0]);
+                v.put("category", p[1]);
+                db.insertWithOnConflict("learn", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
 }

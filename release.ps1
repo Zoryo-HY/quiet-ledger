@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Ver,
-    [string]$Notes = ""
+    [string]$Notes = "",
+    [int]$Code = 0
 )
 
 # QuietLedger one-step release (ASCII only).
@@ -30,7 +31,10 @@ if (-not $entry) {
 Write-Host ("changelog: " + ($entry.Name -join ", "))
 
 Write-Host "[1/5] build v$Ver"
-& pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $app "build.ps1") -Ver $Ver
+# -Code 用来在「版本名没变、但线上已经有更大的 versionCode」时手动抬高
+$buildArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $app "build.ps1"), "-Ver", $Ver)
+if ($Code -gt 0) { $buildArgs += @("-Code", "$Code") }
+& pwsh @buildArgs
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 $built = Join-Path $app "QuietLedger-v$Ver.apk"

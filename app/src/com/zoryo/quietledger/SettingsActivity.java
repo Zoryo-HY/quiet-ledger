@@ -6,13 +6,20 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
@@ -23,9 +30,13 @@ public class SettingsActivity extends BaseActivity {
 
     private static final int REQ_CSV = 1001;
     private static final int REQ_JSON = 1002;
+    private static final int REQ_BACKUP = 1003;
+    private static final int REQ_RESTORE = 1004;
 
     private TextView chanBadge, dbInfo, verText, verBadge, btnCheck, lastNotif, todayStat;
     private Switch swSecure;
+    /** 备份口令只在这一小段时间里拿着，写完文件立刻清掉 */
+    private String pendingPwd;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,6 +84,9 @@ public class SettingsActivity extends BaseActivity {
 
         findViewById(R.id.btnExportCsv).setOnClickListener(v -> startExport(true));
         findViewById(R.id.btnExportJson).setOnClickListener(v -> startExport(false));
+
+        findViewById(R.id.btnBackup).setOnClickListener(v -> askExportPassword());
+        findViewById(R.id.btnRestore).setOnClickListener(v -> pickRestoreFile());
 
         findViewById(R.id.btnSeed).setOnClickListener(v -> {
             seed();
@@ -217,6 +231,142 @@ public class SettingsActivity extends BaseActivity {
         });
     }
 
+    // ---- 加密备份：换手机用 ----
+
+    /** 导出前先要口令，输两遍。少打一个字符，这个备份以后就再也打不开了 */
+    private void askExportPassword() {
+        if (Ledger.get(this).total() == 0) {
+            Toast.makeText(this, "还没有记录可以备份", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        LinearLayout box = passwordBox(2);
+        EditText p1 = (EditText) box.getChildAt(0);
+        EditText p2 = (EditText) box.getChildAt(1);
+        new AlertDialog.Builder(this)
+                .setTitle("给备份设一个口令")
+                .setMessage("换手机时要用它打开，忘了就真的打不开了，请记牢。")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("下一步", (d, w) -> {
+                    String a = p1.getText().toString();
+                    String b = p2.getText().toString();
+                    if (a.length() < 6) {
+                        Toast.makeText(this, "口令至少 6 位", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (!a.equals(b)) {
+                        Toast.makeText(this, "两次输入不一致", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    pendingPwd = a;
+                    pickBackupTarget();
+                })
+                .show();
+    }
+
+    private void pickBackupTarget() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/octet-stream");
+        i.putExtra(Intent.EXTRA_TITLE,
+                "quietledger-" + new SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(new Date()) + ".qlb");
+        try {
+            startActivityForResult(i, REQ_BACKUP);
+        } catch (Exception e) {
+            pendingPwd = null;
+            Toast.makeText(this, "这台手机没有文件保存器，装个文件管理再试", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void writeBackup(Uri uri) {
+        final String pwd = pendingPwd;
+        pendingPwd = null;
+        if (pwd == null) return;
+        Toast.makeText(this, "正在加密…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String err = null;
+            try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
+                if (os == null) throw new IllegalStateException("打不开文件");
+                Backup.export(SettingsActivity.this, os, pwd);
+            } catch (Exception e) {
+                err = e.getClass().getSimpleName();
+            }
+            final String m = err;
+            runOnUiThread(() -> Toast.makeText(this,
+                    m == null ? "备份已保存，口令记牢" : "备份失败：" + m, Toast.LENGTH_LONG).show());
+        }).start();
+    }
+
+    private void pickRestoreFile() {
+        new AlertDialog.Builder(this)
+                .setTitle("从备份恢复")
+                .setMessage("会用备份里的账目替换掉这台手机上现有的全部记录，分类改动和备注也一起换。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("选择文件", (d, w) -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    try {
+                        startActivityForResult(i, REQ_RESTORE);
+                    } catch (Exception e) {
+                        Toast.makeText(this, "这台手机没有文件选择器", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+
+    private void askRestorePassword(Uri uri) {
+        LinearLayout box = passwordBox(1);
+        EditText p1 = (EditText) box.getChildAt(0);
+        new AlertDialog.Builder(this)
+                .setTitle("输入备份口令")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("恢复", (d, w) -> doRestore(uri, p1.getText().toString()))
+                .show();
+    }
+
+    private void doRestore(Uri uri, String pwd) {
+        Toast.makeText(this, "正在解密…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            int n = -1;
+            String err = null;
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is == null) throw new IllegalStateException("打不开文件");
+                n = Backup.restore(SettingsActivity.this, is, pwd);
+            } catch (Exception e) {
+                err = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            final int cnt = n;
+            final String m = err;
+            runOnUiThread(() -> {
+                if (m != null) {
+                    Toast.makeText(this, "恢复失败：" + m, Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "已恢复 " + cnt + " 条记录", Toast.LENGTH_LONG).show();
+                    setResult(RESULT_OK);
+                    recreate();
+                }
+            });
+        }).start();
+    }
+
+    private LinearLayout passwordBox(int count) {
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);
+        for (int i = 0; i < count; i++) {
+            EditText e = new EditText(this);
+            e.setHint(i == 0 ? "口令，至少 6 位" : "再输一次");
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            e.setSingleLine(true);
+            box.addView(e, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        return box;
+    }
+
     private void startExport(boolean csv) {
         if (Ledger.get(this).total() == 0) {
             Toast.makeText(this, "还没有记录可以导出", Toast.LENGTH_SHORT).show();
@@ -237,8 +387,18 @@ public class SettingsActivity extends BaseActivity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (res != RESULT_OK || data == null || data.getData() == null) return;
-        final boolean csv = req == REQ_CSV;
         final android.net.Uri uri = data.getData();
+
+        if (req == REQ_BACKUP) {
+            writeBackup(uri);
+            return;
+        }
+        if (req == REQ_RESTORE) {
+            askRestorePassword(uri);
+            return;
+        }
+
+        final boolean csv = req == REQ_CSV;
         Toast.makeText(this, "正在导出…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {

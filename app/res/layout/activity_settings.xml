@@ -382,6 +382,44 @@
                     android:paddingBottom="12dp" />
 
                 <TextView
+                    android:id="@+id/btnBackup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="导出加密备份"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp"
+                    android:paddingTop="13dp"
+                    android:paddingBottom="6dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="换手机用。文件用一个口令加密，口令丢了就解不开"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:paddingBottom="12dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
+
+                <TextView
+                    android:id="@+id/btnRestore"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="从备份恢复"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp"
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
+
+                <TextView
                     android:id="@+id/btnExportCsv"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
