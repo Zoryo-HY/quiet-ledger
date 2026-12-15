@@ -20,8 +20,13 @@ import java.util.Map;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 4;
-    private static final long DEDUP_WINDOW_MS = 180000L; // 三分钟内同渠道同金额视为同一笔
+    private static final int DB_VER = 5;
+    /**
+     * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
+     * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
+     * 真正重复投递的同一条通知靠 sig 唯一索引挡，不靠时间窗。
+     */
+    private static final long DEDUP_WINDOW_MS = 90000L;
     private static final long CROSS_WINDOW_MS = 60000L;  // 一分钟内跨渠道同金额，标成疑似重复
     private static final int PROBE_KEEP = 200;           // 自检日志只留最近 200 条
 
@@ -76,12 +81,15 @@ public class Ledger extends SQLiteOpenHelper {
                 "kind INTEGER NOT NULL DEFAULT 0," +
                 "suspect INTEGER NOT NULL DEFAULT 0," +
                 "note TEXT," +
-                "in_expense INTEGER NOT NULL DEFAULT 1)");
+                "in_expense INTEGER NOT NULL DEFAULT 1," +
+                "sig TEXT)");
         db.execSQL("CREATE INDEX idx_ts ON txn(ts)");
         db.execSQL("CREATE INDEX idx_dedup ON txn(cents, channel, ts)");
         db.execSQL("CREATE INDEX idx_cat ON txn(category, ts)");
+        db.execSQL("CREATE UNIQUE INDEX idx_sig ON txn(sig)");
         createLearn(db);
         createProbe(db);
+        createSources(db);
     }
 
     @Override
@@ -102,6 +110,30 @@ public class Ledger extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE txn ADD COLUMN in_expense INTEGER NOT NULL DEFAULT 1");
             db.execSQL("UPDATE txn SET in_expense=0 WHERE kind=1");
         }
+        if (oldVersion < 5) {
+            // sig = 这条通知的内容指纹。同一条通知被系统重复投递时 sig 相同，
+            // 靠唯一索引挡在数据库层，比「先查后写」可靠（进程重启也不怕）。
+            // 老数据 sig 为 NULL，SQLite 的唯一索引允许多个 NULL，不影响。
+            db.execSQL("ALTER TABLE txn ADD COLUMN sig TEXT");
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_sig ON txn(sig)");
+            createSources(db);
+        }
+    }
+
+    /**
+     * 一笔账可以有多个来源：通知记一次，官方账单又对上一次。
+     * txn 仍然是唯一的事实表，统计 SQL 全都只看 txn，这里只负责「这钱是从哪知道的」。
+     */
+    private void createSources(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS transaction_sources (" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "txn_id INTEGER NOT NULL," +
+                "source TEXT NOT NULL," +
+                "batch_id INTEGER," +
+                "order_no TEXT," +
+                "seen_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_src_txn ON transaction_sources(txn_id)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_src_order ON transaction_sources(source, order_no)");
     }
 
     private void createLearn(SQLiteDatabase db) {
@@ -125,26 +157,39 @@ public class Ledger extends SQLiteOpenHelper {
 
     /**
      * @param kind 0 消费，1 资金往来（转账、还款、退款等，不计入支出）
-     * @return 0 判定为重复而跳过；1 正常记账；2 记了但疑似跨渠道重复
+     * @param sig  通知内容指纹，用来挡「同一条通知重复投递」；手工补的不传，传 null
+     * @return 0 同一条通知已经记过；1 正常记账；2 记了但疑似重复（同金额、时间挨得近）
      */
-    public synchronized int add(long ts, int cents, String channel, String merchant, String category, int kind) {
+    public synchronized int add(long ts, int cents, String channel, String merchant, String category, int kind, String sig) {
         if (cents <= 0) return 0;
         SQLiteDatabase db = getWritableDatabase();
 
+        // 先挡真重复：同一条通知被系统重投时内容指纹一样。
+        // 用查询 + 唯一索引双保险，索引那边是最后一道闸，进程重启也不会漏。
+        if (sig != null) {
+            Cursor cs = db.rawQuery("SELECT _id FROM txn WHERE sig=? LIMIT 1", new String[]{sig});
+            boolean seen = cs.moveToFirst();
+            cs.close();
+            if (seen) return 0;
+        }
+
+        // 同渠道、同金额、90 秒内又来一条：不丢了，只标「疑似重复」让用户自己看。
+        // 连买两杯同价咖啡就是这种，替用户删掉就是真丢账。
+        int suspect = 0;
         Cursor c = db.rawQuery(
                 "SELECT _id FROM txn WHERE cents=? AND channel IS ? AND ts BETWEEN ? AND ? LIMIT 1",
                 new String[]{String.valueOf(cents), channel, String.valueOf(ts - DEDUP_WINDOW_MS), String.valueOf(ts + DEDUP_WINDOW_MS)});
-        boolean dup = c.moveToFirst();
+        if (c.moveToFirst()) suspect = 1;
         c.close();
-        if (dup) return 0;
 
-        // 同金额、一分钟内、来自别的渠道：多半是支付宝和银行各弹了一条。先不合并，只做标记
-        int suspect = 0;
-        Cursor c2 = db.rawQuery(
-                "SELECT _id FROM txn WHERE cents=? AND channel IS NOT ? AND ts BETWEEN ? AND ? LIMIT 1",
-                new String[]{String.valueOf(cents), channel, String.valueOf(ts - CROSS_WINDOW_MS), String.valueOf(ts + CROSS_WINDOW_MS)});
-        if (c2.moveToFirst()) suspect = 1;
-        c2.close();
+        // 同金额、一分钟内、来自别的渠道：多半是支付宝和银行各弹了一条，同样只标记不合并
+        if (suspect == 0) {
+            Cursor c2 = db.rawQuery(
+                    "SELECT _id FROM txn WHERE cents=? AND channel IS NOT ? AND ts BETWEEN ? AND ? LIMIT 1",
+                    new String[]{String.valueOf(cents), channel, String.valueOf(ts - CROSS_WINDOW_MS), String.valueOf(ts + CROSS_WINDOW_MS)});
+            if (c2.moveToFirst()) suspect = 1;
+            c2.close();
+        }
 
         ContentValues v = new ContentValues();
         v.put("ts", ts);
@@ -156,8 +201,40 @@ public class Ledger extends SQLiteOpenHelper {
         v.put("suspect", suspect);
         // 转账、还款这类先默认不算支出，用户想算可以自己改
         v.put("in_expense", kind == 1 ? 0 : 1);
-        if (db.insert("txn", null, v) <= 0) return 0;
+        if (sig != null) v.put("sig", sig);
+        long id = db.insert("txn", null, v);
+        if (id <= 0) return 0;
+
+        addSource(db, id, "notification", null, ts);
         return suspect == 1 ? 2 : 1;
+    }
+
+    /** 记一笔来源。txn 是事实，这里是「这份事实是从哪知道的」，一笔可以有很多条 */
+    public void addSource(SQLiteDatabase db, long txnId, String source, Integer batchId, long seenAt) {
+        ContentValues v = new ContentValues();
+        v.put("txn_id", txnId);
+        v.put("source", source);
+        if (batchId != null) v.put("batch_id", batchId);
+        v.put("seen_at", seenAt);
+        db.insert("transaction_sources", null, v);
+    }
+
+    /** 某笔账有几个来源，详情页用来说明「这钱是从哪知道的」 */
+    public java.util.List<String> sourcesOf(long txnId) {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT source, batch_id FROM transaction_sources WHERE txn_id=? ORDER BY _id", 
+                new String[]{String.valueOf(txnId)});
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            while (c.moveToNext()) {
+                String s = c.getString(0);
+                if (s == null) continue;
+                out.add(s);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
     }
 
     public long sumCents(long fromTs, long toTs) {
@@ -544,6 +621,7 @@ public class Ledger extends SQLiteOpenHelper {
         try {
             db.delete("txn", null, null);
             db.delete("learn", null, null);
+            db.delete("transaction_sources", null, null);
             for (Row r : rows) {
                 ContentValues v = new ContentValues();
                 v.put("ts", r.ts);
@@ -555,7 +633,10 @@ public class Ledger extends SQLiteOpenHelper {
                 v.put("suspect", r.suspect ? 1 : 0);
                 v.put("note", r.note == null || r.note.isEmpty() ? null : Crypto.encrypt(r.note));
                 v.put("in_expense", r.inExpense ? 1 : 0);
-                db.insert("txn", null, v);
+                // sig 不恢复：它指向的是「某条通知」，换了设备那条通知的上下文已经不存在了，
+                // 恢复过来的记录不该再挡住以后真的新通知
+                long id = db.insert("txn", null, v);
+                if (id > 0) addSource(db, id, "restored", null, r.ts);
             }
             for (String[] p : learned) {
                 ContentValues v = new ContentValues();

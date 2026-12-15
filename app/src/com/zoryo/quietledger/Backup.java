@@ -39,11 +39,17 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public final class Backup {
 
-    private static final byte[] MAGIC = {'Q', 'L', 'B', 'K', '1', 0};
+    private static final byte[] MAGIC = {'Q', 'L', 'B', 'K', '2', 0};
+    /** 1.6.3 产的文件没有 AAD，留着能读，别让已经导出的备份作废 */
+    private static final byte[] MAGIC_V1 = {'Q', 'L', 'B', 'K', '1', 0};
     private static final int SALT_LEN = 16;
     private static final int IV_LEN = 12;
     private static final int TAG_BITS = 128;
-    private static final int ITER = 60000;
+    /** 20 万次。6 万是十年前的默认值，对离线爆破太便宜；再高就会让老机器解锁明显变慢 */
+    private static final int ITER = 200000;
+    private static final int ITER_MIN = 10000;
+    /** 上限必须有：恶意文件可以把迭代次数写成十亿，让手机卡死在这儿 */
+    private static final int ITER_MAX = 500000;
 
     private Backup() {
     }
@@ -89,12 +95,23 @@ public final class Backup {
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.ENCRYPT_MODE, key);
         byte[] iv = c.getIV();
+
+        // 文件头整段作为 AAD 参与认证：盐、迭代次数、IV 但凡被改一个字节，解密就失败。
+        // 否则攻击者可以把迭代次数改小来降低爆破成本，还不用付代价。
+        byte[] header = new byte[MAGIC.length + SALT_LEN + 4 + IV_LEN];
+        int p = 0;
+        System.arraycopy(MAGIC, 0, header, p, MAGIC.length);
+        p += MAGIC.length;
+        System.arraycopy(salt, 0, header, p, SALT_LEN);
+        p += SALT_LEN;
+        System.arraycopy(int2bytes(ITER), 0, header, p, 4);
+        p += 4;
+        System.arraycopy(iv, 0, header, p, IV_LEN);
+
+        c.updateAAD(header);
         byte[] ct = c.doFinal(plain);
 
-        out.write(MAGIC);
-        out.write(salt);
-        out.write(int2bytes(ITER));
-        out.write(iv);
+        out.write(header);
         out.write(ct);
         out.flush();
     }
@@ -109,8 +126,14 @@ public final class Backup {
 
         int head = MAGIC.length + SALT_LEN + 4 + IV_LEN;
         if (all.length <= head + TAG_BITS / 8) throw new IllegalArgumentException("文件太短，不是备份文件");
-        for (int i = 0; i < MAGIC.length; i++) {
-            if (all[i] != MAGIC[i]) throw new IllegalArgumentException("这不是无感记账的备份文件");
+
+        boolean withAad;
+        if (startsWith(all, MAGIC)) {
+            withAad = true;
+        } else if (startsWith(all, MAGIC_V1)) {
+            withAad = false;
+        } else {
+            throw new IllegalArgumentException("这不是无感记账的备份文件");
         }
 
         int p = MAGIC.length;
@@ -122,11 +145,13 @@ public final class Backup {
         p += IV_LEN;
         byte[] ct = Arrays.copyOfRange(all, p, all.length);
 
-        if (iter < 10000 || iter > 1000000) throw new IllegalArgumentException("备份文件版本不认识");
+        // 迭代次数夹在合理区间里：太小是文件被做了手脚，太大能把手机卡死几分钟
+        if (iter < ITER_MIN || iter > ITER_MAX) throw new IllegalArgumentException("备份文件的加密参数不可信");
 
         SecretKeySpec key = derive(password, salt, iter);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
+        if (withAad) c.updateAAD(Arrays.copyOfRange(all, 0, head));
         byte[] plain;
         try {
             plain = c.doFinal(ct);
@@ -176,6 +201,14 @@ public final class Backup {
 
     private static byte[] int2bytes(int v) {
         return new byte[]{(byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v};
+    }
+
+    private static boolean startsWith(byte[] data, byte[] prefix) {
+        if (data.length < prefix.length) return false;
+        for (int i = 0; i < prefix.length; i++) {
+            if (data[i] != prefix[i]) return false;
+        }
+        return true;
     }
 
     private static int bytes2int(byte[] b, int off) {

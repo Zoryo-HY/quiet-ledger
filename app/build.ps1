@@ -13,7 +13,9 @@ $proj = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = "C:\Users\24644\AndroidDev"
 $ver = $Ver
 $vp = $ver.Split('.')
-$vcode = [int]$vp[0] * 10000 + [int]$vp[1] * 100
+# major*10000 + minor*1000 + patch：patch 有 999 的空间，不会像 x.y.9 之后那样和手工指定的
+# versionCode 撞车（1.6.1 那阵用的是 x.y*100，只能容纳一位 patch，已经出过一次冲突）
+$vcode = [int]$vp[0] * 10000 + [int]$vp[1] * 1000
 if ($vp.Length -gt 2) { $vcode = $vcode + [int]$vp[2] }
 if ($Code -gt 0) {
     if ($Code -le $vcode) { throw "Code must be greater than the one derived from Ver ($vcode), got $Code" }

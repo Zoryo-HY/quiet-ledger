@@ -92,9 +92,11 @@ public class PayListener extends NotificationListenerService {
             category = learned != null ? learned : Rules.classify(merchant, channel);
         }
 
-        int r = db.add(ts, cents, channel, merchant, category, kind);
+        // 同一条通知被系统重投时，渠道、金额、正文完全一样；换个金额或换句话就不一样了
+        String sig = fingerprint(channel, cents, body);
+        int r = db.add(ts, cents, channel, merchant, category, kind, sig);
         if (r == 0) {
-            db.logProbe(ts, channel, cents, merchant, category, false, "判定重复，已跳过", body);
+            db.logProbe(ts, channel, cents, merchant, category, false, "同一条通知重复投递，已跳过", body);
         } else if (r == 1) {
             db.logProbe(ts, channel, cents, merchant, category, true, kind == 1 ? "记为往来" : "已记账", body);
         } else {
@@ -108,6 +110,28 @@ public class PayListener extends NotificationListenerService {
         if (UNIONPAY.equals(pkg)) return "云闪付";
         if (pkg != null && pkg.contains("bank")) return "银行";
         return null;
+    }
+
+    /**
+     * 内容指纹，只用来识别「同一条通知被重复投递」这一种情况。
+     * 取渠道、金额、正文三个要素做 SHA-256，截前 12 字节。
+     * 注意它不能用来判「是不是同一笔交易」——两杯同样的咖啡，指纹就是一样的，
+     * 那种情况交给 add() 里的时间窗去标「疑似重复」，不在这里丢数据。
+     */
+    private String fingerprint(String channel, int cents, String body) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            md.update((channel + "|" + cents + "|" + body).getBytes("UTF-8"));
+            byte[] h = md.digest();
+            StringBuilder sb = new StringBuilder(24);
+            for (int i = 0; i < 12; i++) {
+                sb.append(Character.forDigit((h[i] >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(h[i] & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 把标题、正文、大文本、多行文本拼成一段，供统一解析 */

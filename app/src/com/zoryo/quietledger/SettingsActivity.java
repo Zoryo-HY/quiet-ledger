@@ -435,6 +435,6 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private void put(Ledger db, long ts, int cents, String channel, String merchant) {
-        db.add(ts, cents, channel, merchant, Rules.classify(merchant, channel), 0);
+        db.add(ts, cents, channel, merchant, Rules.classify(merchant, channel), 0, null);
     }
 }
