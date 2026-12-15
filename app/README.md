@@ -1,4 +1,4 @@
-# 无感记账 v1.8.0 · 使用手册
+# 无感记账 v1.8.4 · 使用手册
 
 一个不让你填数字的记账 App。微信、支付宝付完款，账自己进列表；月底把官方账单导进来对一遍。
 
@@ -6,7 +6,7 @@
 
 ## 一、怎么装到手机上
 
-1. 把 `QuietLedger-v1.8.0.apk` 传到手机。微信「文件传输助手」、QQ、数据线、网盘，随便哪种都行。
+1. 把 `QuietLedger-v1.8.4.apk` 传到手机。微信「文件传输助手」、QQ、数据线、网盘，随便哪种都行。
 2. 在手机上点开这个文件。
 3. 红米会拦一下，提示「不允许安装未知来源应用」。点提示里的「设置」，把「允许安装」打开，再返回继续装。
 4. 装完，桌面上会多一个墨黑底、两页纸叠在一起的图标。
@@ -106,8 +106,8 @@ app/
 ├─ build.ps1                  一条命令打包（aapt2 → javac → d8 → apksigner）
 ├─ tools/merge_dex.py         把 dex 合进 apk 的小工具
 ├─ tools/                     桌面自测，不连手机
-│  ├─ TestImport.java         账单解析 50 项断言
-│  ├─ TestNotify.java         通知解析 60 项断言
+│  ├─ TestImport.java         账单解析 98 项断言
+│  ├─ TestNotify.java         通知解析 77 项断言
 │  ├─ fixtures/notify.txt     20 条通知样本
 │  └─ stub/…/Ledger.java      SQLite 桩，让纯 Java 部分能在 PC 上编译
 ├─ res/                       布局、配色、图标
@@ -133,7 +133,7 @@ app/
    └─ Update.java             读 Releases、比对版本、下载、调起安装器
 ```
 
-改完代码执行 `.\build.ps1 -Ver 1.8.0` 就能重新出包。
+改完代码执行 `.\build.ps1 -Ver 1.8.4` 就能重新出包。
 
 跑测试（不需要手机，也不需要 Android SDK）：
 

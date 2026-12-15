@@ -25,11 +25,24 @@
 - PDF 明确拒绝：坐标散落的文本层错一格就会张冠李戴，宁可不做
 - 导入前先对账：哪些是已记过的、哪些是新的、哪些是同金额待确认，用户点确认才写库
 - 只收支出。收入和「不计收支」跳过，但在结果页明说跳了多少条
+- **回填真实商户名**（v1.8.3 起）：通知里只有「微信支付」的账，导入账单后补成「瑞幸咖啡」
+
+**回填与「商户未知」**
+
+通知经常只写「微信支付」「中国农业银行」，这些词里没有商户。以前直接把它当店名存下来，
+界面上看着像一家店，统计里也是一家店——这叫把「不知道」伪装成「知道」。现在：
+
+- 列表和详情显示「商户未知」，详情页保留原文当证据（「原文『微信支付』」）
+- 长按可以直接补一个商户名，补过之后账单再也不会覆盖它
+- 回填只在证据确定时发生：订单号对得上，或同一时间窗口里只可能是这一笔；候选有两笔就一律不补
+- 补进来的名字必须比原来的更可信：「微信支付 → 瑞幸咖啡」会补，「瑞幸咖啡 → 财付通-瑞幸咖啡」不会
+- 分类和商户名是两个独立字段，各有各的来源记录（`merchant_src` / `category_src`），
+  改了你写的那一个，不会连带冻结另一个
 
 **去重三级**
 
-- L1 订单号相同 → 认定同一笔，只补一条来源记录
-- L2 金额相同 + 时间在 5 分钟内 + 商户对得上 → 认定同一笔
+- L1 订单号相同 → 认定同一笔，只补一条来源记录；同时把账单里的商户名/分类补回去
+- L2 金额相同 + 时间在 5 分钟内 + 商户对得上 → 认定同一笔；**但只有窗口内候选唯一时才回填字段**
 - L3 金额相同 + 前后半天 → 照常导入，标成「疑似重复」，界面上看得见
 - 通知侧另有内容指纹：同一条通知被系统重复投递时挡在数据库唯一索引上，不靠时间窗
 
@@ -59,13 +72,13 @@
 - 花呗、白条、月付这类先享后付不产生银行侧扣款推送，只在还款日压成一笔「还款」
 - 加密的微信账单 zip 还不能在 App 内直接解（解压码在「微信支付」服务号消息里，需要用户自己先解压）
 - 银行流水导入未做，只支持通知与微信/支付宝账单
-- 分类靠商户关键词，遇到「财付通-商户」这类抽象名字会落进「其他」
+- 分类靠商户关键词，遇到「财付通-商户」这类抽象名字会落进「其他」——现在会明确显示「商户未知」，可以手动补
 - 退款会挂到原账上、按负数冲减当月支出；但「原单」靠金额+商户+时间猜，退得晚了或商户名太抽象时会挂到时间最近的那笔（详情页会写明没找到原单）
 - 仅安卓。iOS 读不到第三方 App 的通知，这套机制不成立
 
 ## 装到手机上
 
-安装包在 `app/QuietLedger-v1.7.2.apk`，约 154 KB。也可以直接从 [Releases](https://github.com/Zoryo-HY/quiet-ledger/releases/latest) 下载最新版。
+安装包在 `app/QuietLedger-v1.8.4.apk`，约 174 KB。也可以直接从 [Releases](https://github.com/Zoryo-HY/quiet-ledger/releases/latest) 下载最新版。
 
 1. 传到手机，点开安装，按提示允许「安装未知来源应用」
 2. 打开 App，点首页顶部的提示条，把「无感记账」的通知使用权打开
@@ -84,7 +97,7 @@ App 里「设置 → 关于 → 检查更新」会读这个仓库的 Releases。
 发版流程：一条命令
 
 ```
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\release.ps1 -Ver 1.8.0 -Notes "..."
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\release.ps1 -Ver 1.8.4 -Notes "..."
 ```
 
 编译、提交、打标签、推送、发布 Release、上传 APK，一步到位。同名替换用 `reupload.ps1`。
@@ -93,7 +106,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\release.ps1 -Ver 1.8.0 -Notes ".
 
 ## 代码结构
 
-19 个 Java 文件，没有一行第三方依赖。
+21 个 Java 文件，没有一行第三方依赖。
 
 ```
 app/
@@ -101,27 +114,28 @@ app/
 ├─ build.ps1                  一条命令打包：aapt2 → javac → d8 → apksigner
 ├─ tools/merge_dex.py         把 dex 合进 apk
 ├─ tools/                     桌面自测（不连手机）
-│  ├─ TestImport.java         账单解析 50 项断言
-│  ├─ TestNotify.java         通知解析 60 项断言
-│  ├─ fixtures/notify.txt     20 条通知样本
+│  ├─ TestImport.java         账单解析 98 项断言
+│  ├─ TestNotify.java         通知解析 77 项断言
+│  ├─ fixtures/notify.txt     23 条通知样本
 │  ├─ stub/…/Ledger.java      SQLite 桩，让纯 Java 部分能在 PC 上编译
 │  └─ sample-*.csv            微信、支付宝样本账单
 ├─ res/                       布局、配色、图标
 └─ src/com/zoryo/quietledger/
    ├─ PayListener.java        收通知的适配层：认渠道、拍平成文本、丢给 Notify
    ├─ Notify.java             通知解析全部逻辑（纯 Java，可在 PC 上测）
-   ├─ Import.java             账单解析 + 三级匹配 + 落库
+   ├─ Import.java             账单解析 + 三级匹配 + 字段回填 + 落库
    ├─ Xlsx.java               自写 OOXML 读取（SAX，无第三方库）
-   ├─ ImportActivity.java     对账页
-   ├─ Ledger.java             SQLite：事务、来源、学习表、自检日志
+   ├─ ImportActivity.java     对账页（含「会改动哪些已有账目」的预览）
+   ├─ Ledger.java             SQLite：事务、来源、字段来源、学习表、自检日志
    ├─ Crypto.java             AES-256-GCM，密钥来自 Android Keystore
    ├─ Backup.java             口令加密备份与恢复
-   ├─ Rules.java              商户名到分类的本地规则表
+   ├─ Rules.java              商户名到分类的本地规则表 + 商户名质量分档
    ├─ Export.java             CSV / JSON 导出
    ├─ MainActivity.java       首页：本月合计 + 按天分组流水
+   ├─ AddActivity.java        手动补一笔（v1.8.2 起）
    ├─ CategoryActivity.java   统计：柱状图 + 分类排行
-   ├─ DetailActivity.java     单笔详情
-   ├─ EditPanel.java          改分类 / 备注 / 是否计入支出
+   ├─ DetailActivity.java     单笔详情（含字段来源说明）
+   ├─ EditPanel.java          改分类 / 改商户名 / 备注 / 是否计入支出
    ├─ DayChart.java           自绘柱状图
    ├─ Range.java              时间范围
    ├─ BaseActivity.java       主题（深色模式）与截图开关
@@ -134,7 +148,7 @@ app/
 两套自测都不需要手机、不需要 Android SDK，只用到 JDK。原因是解析逻辑全在纯 Java 里，`adb devices` 连得上连不上都无所谓。
 
 ```powershell
-# 账单解析（微信 csv / 支付宝 UTF-8 与 GBK / 手搓 xlsx / zip 内 csv / 商户比较）
+# 账单解析（微信 csv / 支付宝 UTF-8 与 GBK / 手搓 xlsx / zip 内 csv / 商户比较 / 回填规则）
 cd app
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\run-import-test.ps1
 
@@ -154,7 +168,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\run-notify-test.ps1
 $env:JAVA_HOME  = "你的 JDK 目录"
 $env:ANDROID_SDK_ROOT = "你的 SDK 目录"
 cd app
-.\build.ps1 -Ver 1.7.2
+.\build.ps1 -Ver 1.8.4
 ```
 
 ## 安全边界
@@ -182,15 +196,17 @@ cd app
 - [x] 口令加密备份与恢复
 - [x] 退款冲减原支出（挂 `refund_of`，统计取负）
 - [x] 分析：本月变化归因、消费结构、工作日/周末与时段、小额高频、数据完整度提示
+- [x] 手动补一笔（金额 + 商户 + 日期 + 分类）
+- [x] 账单回填商户名 + 「商户未知」诚实显示 + 字段级来源保护
+- [ ] **真机回归**（当前最大风险：数据库迁移从没在真机上跑过）
 - [ ] 固定支出识别（同商户同金额连续三个月 → 标成订阅）
 - [ ] 预算与月度对比
 - [ ] 加密 zip 内置解压（等用户量上来再说）
 - [ ] 银行流水导入
+- [ ] 退款原单匹配再收敛（现在通知侧退款大量是「待关联」）
 - [ ] 列表改用 RecyclerView（现在数据量小，ScrollView 还行）
-- [ ] 搜索、筛选、手动补录
+- [ ] 搜索、筛选
 - [ ] 月中与月末提醒
-- [ ] 固定支出识别（同商户同金额连续三个月 → 标成订阅）
-- [ ] 预算与月度对比
 
 ## License
 

@@ -100,8 +100,14 @@ public class TestImport {
                 Import.needBackfill("微信支付", 0, ""));
         fail += expect("同上一次（幂等）", false,
                 Import.needBackfill("瑞幸咖啡", 1, "瑞幸咖啡"));
-        fail += expect("上次补错、这次能纠正", true,
+        fail += expect("同店更完整的写法可以更新", true,
+                Import.needBackfill("瑞幸", 1, "瑞幸咖啡(焦作万达店)"));
+        // 这条是刻意的：v1.8.3 允许同级覆盖，结果「瑞幸咖啡 → 星巴克」也能改，
+        // 等于把一笔账改成另一家店。现在要求两个名字归一后是同一家才许更新。
+        fail += expect("改成另一家店 不行", false,
                 Import.needBackfill("瑞幸咖啡", 1, "星巴克"));
+        fail += expect("京东和淘宝不是一家", false,
+                Import.needBackfill("京东", 1, "淘宝"));
         return fail;
     }
 

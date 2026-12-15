@@ -370,9 +370,23 @@ public final class Import {
         if (nq < Rules.Q_OK) return false;
         int cq = Rules.merchantQuality(now);
         if (nq > cq) return true;
-        // 同等级时只允许一个例外：上次也是账单补的（src=1）。
-        // 那是同一权威来源的更新——v1.8.3 补错过一次，后面导入的账单要能把它纠正过来。
-        return src == 1 && nq == cq;
+        // 同等级时只允许一种情况：上次也是账单补的（src=1），而且**两家名是同一家**。
+        // 「瑞幸」→「瑞幸咖啡(焦作店)」这种更完整的写法可以更新；
+        // 但「瑞幸咖啡」→「星巴克」绝对不行——那不是更新，是把一笔账改成另一家店。
+        return src == 1 && nq == cq && sameShop(now, next);
+    }
+
+    /**
+     * 两个名字是不是同一家的不同写法。只用于「同等级要不要更新」这一个判断。
+     *
+     * <p>只看包含关系，不看长度：`瑞幸` 和 `瑞幸咖啡(焦作店)` 归一后互相包含，是同一家；
+     * `京东` 和 `淘宝` 谁都不包含谁，不是同一家。
+     */
+    static boolean sameShop(String a, String b) {
+        String x = Rules.brandOf(a);
+        String y = Rules.brandOf(b);
+        if (x.isEmpty() || y.isEmpty()) return false;
+        return x.equals(y) || x.contains(y) || y.contains(x);
     }
 
     /**

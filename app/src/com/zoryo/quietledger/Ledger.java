@@ -596,6 +596,8 @@ public class Ledger extends SQLiteOpenHelper {
                 Row orig = row(target);
                 if (orig != null && orig.category != null && !orig.category.isEmpty()) {
                     v.put("category", orig.category);
+                    // 这是系统照原账推的，不是用户选的，也不是账单给的——来源归回自动
+                    v.put("category_src", 0);
                 }
                 if (getWritableDatabase().update("txn", v, "_id=?",
                         new String[]{String.valueOf(t[0])}) > 0) {
