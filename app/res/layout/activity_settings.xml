@@ -537,6 +537,21 @@
                     android:background="@color/line" />
 
                 <TextView
+                    android:id="@+id/btnPurgeDemo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="删掉示例记录"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp"
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
+
+                <TextView
                     android:id="@+id/btnClear"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

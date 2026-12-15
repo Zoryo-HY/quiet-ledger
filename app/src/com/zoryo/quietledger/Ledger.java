@@ -324,6 +324,25 @@ public class Ledger extends SQLiteOpenHelper {
         int n = 0;
         db.beginTransaction();
         try {
+            // 账被删掉之后（删示例、清空、恢复备份），对应的识别结果就成了幽灵：
+            // 账里根本没有这笔，卡上还写着「每月 ¥1,200」。以 txn 里真实存在的
+            // 「商户 + 金额」组合为准，对不上的行一律删掉——已确认的也删，
+            // 它指向的那笔账已经不存在了，留着只是在骗人。
+            java.util.Set<String> alive = new java.util.HashSet<>();
+            for (Acc a : map.values()) alive.add(a.merchant + "\u0001" + a.cents);
+            List<Long> dead = new ArrayList<>();
+            Cursor fc = db.rawQuery("SELECT _id, mkey, cents FROM fixed", null);
+            try {
+                while (fc.moveToNext()) {
+                    if (!alive.contains(fc.getString(1) + "\u0001" + fc.getLong(2))) {
+                        dead.add(fc.getLong(0));
+                    }
+                }
+            } finally {
+                fc.close();
+            }
+            for (long id : dead) db.delete("fixed", "_id=?", new String[]{String.valueOf(id)});
+
             db.delete("fixed", "state=?", new String[]{String.valueOf(FIXED_PENDING)});
             for (Acc a : map.values()) {
                 if (a.months.size() < 3) continue;
@@ -1461,9 +1480,11 @@ public class Ledger extends SQLiteOpenHelper {
      */
     public int coverage(long fromTs, long toTs) {
         SQLiteDatabase db = getReadableDatabase();
+        // 手记（manual）和恢复（restored）也算有账。只认通知的话，一个全是手记的月份
+        // 会被说成「还没有可统计的记录」——账就在眼前，那句话是错的
         Cursor c = db.rawQuery(
                 "SELECT SUM(CASE WHEN s.source='bill' THEN 1 ELSE 0 END),"
-                        + " SUM(CASE WHEN s.source='notification' THEN 1 ELSE 0 END)"
+                        + " SUM(CASE WHEN s.source<>'bill' THEN 1 ELSE 0 END)"
                         + " FROM transaction_sources s JOIN txn t ON t._id=s.txn_id"
                         + " WHERE t.ts>=? AND t.ts<?",
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
@@ -1554,6 +1575,102 @@ public class Ledger extends SQLiteOpenHelper {
         db.delete("probe", null, null);
         // 账都清空了，识别结果必须跟着清。留着会让分析页挂一张「还没账就先说有固定支出」的卡
         db.delete("fixed", null, null);
+    }
+
+    /** 示例记录的指纹前缀。只认这个前缀，碰不到任何真实账 */
+    public static final String DEMO_SIG = "demo-";
+
+    /**
+     * 旧版示例留下的清单。那时候插入还不带标记，只能按「商户 + 金额」认。
+     * 只用于一次性的过渡清理：新版插入的示例都带 demo- 前缀，直接认前缀。
+     */
+    private static final String[] LEGACY_DEMO = {
+            "瑞幸咖啡|990", "美团外卖|2350", "蜜雪冰城|500", "郑州地铁|400",
+            "滴滴出行|1860", "校园超市|3600", "淘宝|12900", "京东|7900",
+            "奥斯卡影城|4500", "张仲景大药房|3850", "当当图书|6800", "海底捞|16800",
+            "房租|120000", "中国移动|5800", "爱奇艺会员|2500",
+    };
+
+    /** 一条待删的示例 */
+    public static final class DemoHit {
+        public final long id;
+        public final String merchant;
+        public final long cents;
+        public final long ts;
+
+        DemoHit(long id, String merchant, long cents, long ts) {
+            this.id = id;
+            this.merchant = merchant;
+            this.cents = cents;
+            this.ts = ts;
+        }
+    }
+
+    /** 找出现在算示例的记录：新版带 demo- 前缀，旧版按清单认 */
+    public List<DemoHit> findDemo() {
+        List<DemoHit> out = new ArrayList<>();
+        // 手记的账没有 sig，商户和金额完全可能撞上清单里那一项（比如自己补一笔「淘宝 129」）。
+        // addManual 一律把渠道写成「手动」，所以用它当排除条件，把误删压到几乎为零。
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT _id, merchant, cents, ts, sig FROM txn " +
+                        "WHERE (sig LIKE ? OR sig IS NULL) AND (channel IS NULL OR channel<>'手动')",
+                new String[]{DEMO_SIG + "%"});
+        try {
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                long cents = c.getLong(2);
+                // sig 有值就说明是带前缀的那批（查询已经把范围限住了）
+                boolean hit = c.getString(4) != null;
+                String m = Crypto.decrypt(c.getString(1));
+                if (!hit && m != null) {
+                    String k = m + "|" + cents;
+                    for (String p : LEGACY_DEMO) {
+                        if (p.equals(k)) {
+                            hit = true;
+                            break;
+                        }
+                    }
+                }
+                if (hit) out.add(new DemoHit(id, m == null ? "" : m, cents, c.getLong(3)));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /**
+     * 只删掉示例记录，真实的账一笔不动。
+     *
+     * <p>示例是用来试功能的，用户试完就该能把它们扫干净。以前只能整库清空，
+     * 等于「想扔掉一张草稿纸得把整本书烧了」。
+     *
+     * <p>删完重扫一次固定支出：示例里那几笔房租话费本来会被认成候选，
+     * 账删了候选还挂着就成了幽灵（卡上写着「每月 ¥1,200」，账里根本没这笔）。
+     */
+    public int purgeDemo() {
+        List<DemoHit> hits = findDemo();
+        if (hits.isEmpty()) return 0;
+
+        StringBuilder in = new StringBuilder();
+        for (int i = 0; i < hits.size(); i++) {
+            if (i > 0) in.append(',');
+            in.append(hits.get(i).id);
+        }
+        String ids = in.toString();
+
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            // 来源记录跟着删，否则表里留一堆指向空账的孤儿行
+            db.execSQL("DELETE FROM transaction_sources WHERE txn_id IN (" + ids + ")");
+            db.execSQL("DELETE FROM txn WHERE _id IN (" + ids + ")");
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        scanFixed();
+        return hits.size();
     }
 
     // ---- 备份与恢复用 ----

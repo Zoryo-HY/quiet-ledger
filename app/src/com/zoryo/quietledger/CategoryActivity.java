@@ -501,10 +501,10 @@ public class CategoryActivity extends BaseActivity {
         StringBuilder sb = new StringBuilder();
 
         if (cov == 2) {
-            sb.append("这个月有 ").append(bill).append(" 笔同时被官方账单确认过，其余来自付款通知。\n")
+            sb.append("这个月有 ").append(bill).append(" 笔同时被官方账单确认过，其余来自付款通知或手记。\n")
                     .append("账单覆盖到的地方，金额是平台自己的流水，比通知准。");
         } else if (cov == 1) {
-            sb.append("这个月全部来自付款通知，还没有用官方账单校准。\n")
+            sb.append("这个月还没用官方账单校准过。\n")
                     .append("微信前台扫码、花呗白条这类不弹通知的支出不会出现在这里。");
         } else {
             sb.append("这个月还没有可统计的记录。");

@@ -103,6 +103,37 @@ public class SettingsActivity extends BaseActivity {
             finish();
         });
 
+        findViewById(R.id.btnPurgeDemo).setOnClickListener(v -> {
+            Ledger db = Ledger.get(this);
+            java.util.List<Ledger.DemoHit> hits = db.findDemo();
+            if (hits.isEmpty()) {
+                Toast.makeText(this, "没有示例记录", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            // 把要删的逐条列出来。旧版示例没有标记，只能按「商户 + 金额」认，
+            // 万一认重了用户能当场看出来，而不是删完才发现
+            StringBuilder msg = new StringBuilder();
+            int show = Math.min(hits.size(), 8);
+            for (int i = 0; i < show; i++) {
+                Ledger.DemoHit h = hits.get(i);
+                msg.append(h.merchant).append("  ¥").append(MainActivity.money(h.cents));
+                if (i < show - 1) msg.append('\n');
+            }
+            if (hits.size() > show) msg.append("\n… 等共 ").append(hits.size()).append(" 条");
+            msg.append("\n\n只删这些，你自己记的账一笔不动。");
+
+            new AlertDialog.Builder(this)
+                    .setTitle("删掉这 " + hits.size() + " 条示例？")
+                    .setMessage(msg.toString())
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("删掉", (d, w) -> {
+                        int n = Ledger.get(this).purgeDemo();
+                        refresh();
+                        Toast.makeText(this, "已删掉 " + n + " 条示例", Toast.LENGTH_SHORT).show();
+                    })
+                    .show();
+        });
+
         findViewById(R.id.btnClear).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("清空全部记录？")
                 .setMessage("本机所有流水都会删掉，删了找不回来。")
@@ -513,24 +544,29 @@ public class SettingsActivity extends BaseActivity {
         long h = 3600_000L;
         Ledger db = Ledger.get(this);
 
+        // 重复插入只会累积出一堆重复账，而且示例本来就不该有第二个版本。
+        // 先把这个前缀的旧样本扫掉，再重新插一套
+        db.purgeDemo();
+
         // 一笔一笔都是常见商户，用来演示分类效果
-        put(db, now - 2 * h, 990, "微信", "瑞幸咖啡");
-        put(db, now - 5 * h, 2350, "支付宝", "美团外卖");
-        put(db, now - 7 * h, 500, "微信", "蜜雪冰城");
-        put(db, now - 24 * h, 400, "支付宝", "郑州地铁");
-        put(db, now - 26 * h, 1860, "支付宝", "滴滴出行");
-        put(db, now - 28 * h, 3600, "微信", "校园超市");
-        put(db, now - 30 * h, 12900, "支付宝", "淘宝");
-        put(db, now - 34 * h, 7900, "微信", "京东");
-        put(db, now - 60 * h, 4500, "支付宝", "奥斯卡影城");
-        put(db, now - 76 * h, 3850, "微信", "张仲景大药房");
-        put(db, now - 100 * h, 6800, "支付宝", "当当图书");
-        put(db, now - 120 * h, 16800, "微信", "海底捞");
+        put(db, 1, now - 2 * h, 990, "微信", "瑞幸咖啡");
+        put(db, 2, now - 5 * h, 2350, "支付宝", "美团外卖");
+        put(db, 3, now - 7 * h, 500, "微信", "蜜雪冰城");
+        put(db, 4, now - 24 * h, 400, "支付宝", "郑州地铁");
+        put(db, 5, now - 26 * h, 1860, "支付宝", "滴滴出行");
+        put(db, 6, now - 28 * h, 3600, "微信", "校园超市");
+        put(db, 7, now - 30 * h, 12900, "支付宝", "淘宝");
+        put(db, 8, now - 34 * h, 7900, "微信", "京东");
+        put(db, 9, now - 60 * h, 4500, "支付宝", "奥斯卡影城");
+        put(db, 10, now - 76 * h, 3850, "微信", "张仲景大药房");
+        put(db, 11, now - 100 * h, 6800, "支付宝", "当当图书");
+        put(db, 12, now - 120 * h, 16800, "微信", "海底捞");
 
         // 每月准时来的三笔：房租、话费、视频会员。
         // 同一个商户、同一个金额、跨三个自然月——正好是「固定支出」识别的样本。
         // 日期取当月 3 号，今天还没到 3 号的话就落在今天，不会插到未来去
         int day = Math.min(3, Calendar.getInstance().get(Calendar.DAY_OF_MONTH));
+        int k = 12;
         for (int back = 0; back < 3; back++) {
             Calendar c = Calendar.getInstance();
             c.add(Calendar.MONTH, -back);
@@ -540,13 +576,15 @@ public class SettingsActivity extends BaseActivity {
             c.set(Calendar.SECOND, 0);
             c.set(Calendar.MILLISECOND, 0);
             long t = c.getTimeInMillis();
-            put(db, t, 120000, "银行", "房租");
-            put(db, t + h, 5800, "微信", "中国移动");
-            put(db, t + 2 * h, 2500, "支付宝", "爱奇艺会员");
+            put(db, ++k, t, 120000, "银行", "房租");
+            put(db, ++k, t + h, 5800, "微信", "中国移动");
+            put(db, ++k, t + 2 * h, 2500, "支付宝", "爱奇艺会员");
         }
     }
 
-    private void put(Ledger db, long ts, int cents, String channel, String merchant) {
-        db.add(ts, cents, channel, merchant, Rules.classify(merchant, channel), 0, null);
+    /** 示例记录带 demo- 前缀入库，用户随时能单独扫掉，真实账一笔不动 */
+    private void put(Ledger db, int seq, long ts, int cents, String channel, String merchant) {
+        db.add(ts, cents, channel, merchant, Rules.classify(merchant, channel), 0,
+                Ledger.DEMO_SIG + seq);
     }
 }
