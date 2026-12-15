@@ -132,15 +132,12 @@
                     android:layout_weight="1"
                     android:text="0.00"
                     android:textColor="@color/ink"
+                    android:textSize="44sp"
                     android:textStyle="bold"
                     android:letterSpacing="-0.045"
                     android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="26sp"
-                    android:autoSizeMaxTextSize="46sp"
-                    android:autoSizeStepGranularity="1sp" />
+                    android:maxLines="1" />
             </LinearLayout>
 
             <TextView

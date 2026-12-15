@@ -80,15 +80,12 @@
                     android:layout_weight="1"
                     android:text="0.00"
                     android:textColor="@color/ink"
+                    android:textSize="34sp"
                     android:textStyle="bold"
                     android:letterSpacing="-0.04"
                     android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="24sp"
-                    android:autoSizeMaxTextSize="38sp"
-                    android:autoSizeStepGranularity="1sp" />
+                    android:maxLines="1" />
             </LinearLayout>
 
             <TextView
