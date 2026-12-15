@@ -1,6 +1,5 @@
 package com.zoryo.quietledger;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -10,7 +9,6 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
-import android.view.WindowManager;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -21,7 +19,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-public class SettingsActivity extends Activity {
+public class SettingsActivity extends BaseActivity {
 
     private static final int REQ_CSV = 1001;
     private static final int REQ_JSON = 1002;
@@ -59,7 +57,7 @@ public class SettingsActivity extends Activity {
             try {
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
             } catch (Exception e) {
-                Toast.makeText(this, "这台手机上找不到开关，去系统设置里搜“通知使用权”", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "这台手机上找不到开关，去系统设置里搜「通知使用权」", Toast.LENGTH_LONG).show();
             }
         });
 
@@ -67,7 +65,7 @@ public class SettingsActivity extends Activity {
         swSecure.setChecked(sp.getBoolean("secure", true));
         swSecure.setOnCheckedChangeListener((btn, checked) -> {
             sp.edit().putBoolean("secure", checked).apply();
-            applySecure(checked);
+            applySecure();
         });
 
         findViewById(R.id.btnExportCsv).setOnClickListener(v -> startExport(true));
@@ -90,28 +88,44 @@ public class SettingsActivity extends Activity {
                     Toast.makeText(this, "已清空", Toast.LENGTH_SHORT).show();
                 })
                 .show());
+
+        bindTheme();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        applySecure(getSharedPreferences("app", MODE_PRIVATE).getBoolean("secure", true));
+        applySecure();
         refresh();
     }
 
-    private void applySecure(boolean on) {
-        if (on) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        } else {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        }
+    /** 外观三选一：跟随系统 / 固定浅 / 固定深 */
+    private void bindTheme() {
+        int mode = getSharedPreferences("app", MODE_PRIVATE).getInt("theme", THEME_FOLLOW);
+        tint(R.id.themeFollowMark, mode == THEME_FOLLOW);
+        tint(R.id.themeLightMark, mode == THEME_LIGHT);
+        tint(R.id.themeDarkMark, mode == THEME_DARK);
+
+        findViewById(R.id.themeFollow).setOnClickListener(v -> {
+            if (mode != THEME_FOLLOW) setThemeMode(THEME_FOLLOW);
+        });
+        findViewById(R.id.themeLight).setOnClickListener(v -> {
+            if (mode != THEME_LIGHT) setThemeMode(THEME_LIGHT);
+        });
+        findViewById(R.id.themeDark).setOnClickListener(v -> {
+            if (mode != THEME_DARK) setThemeMode(THEME_DARK);
+        });
+    }
+
+    private void tint(int id, boolean on) {
+        findViewById(id).setVisibility(on ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void refresh() {
         String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         boolean on = flat != null && flat.contains(getPackageName());
-        chanBadge.setText(on ? "已开启" : "未开启");
-        chanBadge.setTextColor(getColor(on ? R.color.green : R.color.amber));
+        chanBadge.setText(on ? "已授权" : "未授权");
+        chanBadge.setTextColor(getColor(on ? R.color.gold : R.color.warn_ink));
 
         int n = Ledger.get(this).total();
         dbInfo.setText(n == 0 ? "还没有任何记录" : "已有 " + n + " 条记录");

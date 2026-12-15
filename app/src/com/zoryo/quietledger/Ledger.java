@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -206,6 +207,77 @@ public class Ledger extends SQLiteOpenHelper {
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs), String.valueOf(limit)});
     }
 
+    /** 一笔的完整内容，商户与备注已解密 */
+    public static final class Row {
+        public final long id;
+        public final long ts;
+        public final int cents;
+        public final String channel;
+        public final String merchant;
+        public final String category;
+        public final int kind;
+        public final boolean suspect;
+        public final String note;
+        public final boolean inExpense;
+
+        Row(long id, long ts, int cents, String channel, String merchant, String category,
+            int kind, boolean suspect, String note, boolean inExpense) {
+            this.id = id;
+            this.ts = ts;
+            this.cents = cents;
+            this.channel = channel;
+            this.merchant = merchant;
+            this.category = category;
+            this.kind = kind;
+            this.suspect = suspect;
+            this.note = note;
+            this.inExpense = inExpense;
+        }
+    }
+
+    /** 按 id 取一笔，取不到返回 null */
+    public Row row(long id) {
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery("SELECT " + COLS + " FROM txn WHERE _id=?",
+                new String[]{String.valueOf(id)});
+        Row r = null;
+        try {
+            if (c.moveToNext()) {
+                String m = Crypto.decrypt(c.getString(4));
+                String n = Crypto.decrypt(c.getString(8));
+                r = new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
+                        m == null ? "已加密" : m, c.getString(5), c.getInt(6),
+                        c.getInt(7) == 1, n, c.getInt(9) == 1);
+            }
+        } finally {
+            c.close();
+        }
+        return r;
+    }
+
+    /**
+     * 按月聚合每天花了多少，下标 0 是 1 号。
+     * 只算计入支出的，转账还款不掺进来。
+     */
+    public long[] dailyTotals(long fromTs, long toTs, int days) {
+        long[] out = new long[Math.max(days, 1)];
+        SQLiteDatabase db = getReadableDatabase();
+        Calendar cal = Calendar.getInstance();
+        Cursor c = db.rawQuery(
+                "SELECT ts, cents FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        try {
+            while (c.moveToNext()) {
+                cal.setTimeInMillis(c.getLong(0));
+                int d = cal.get(Calendar.DAY_OF_MONTH) - 1;
+                if (d >= 0 && d < out.length) out[d] += c.getInt(1);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
     /** 自检日志的一条：抓到了什么、成没成 */
     public static final class Probe {
         public final long ts;
@@ -332,14 +404,16 @@ public class Ledger extends SQLiteOpenHelper {
         return out;
     }
 
-    /** 某个分类下花钱最多的几个商户（商户名是加密存的，所以取出来在内存里合并） */
+    /** 某个分类下花钱最多的几个商户（商户名是加密存的，所以取出来在内存里合并）；category 传 null 表示不限分类 */
     public List<MerchantStat> merchantsOf(String category, long fromTs, long toTs, int limit) {
         Map<String, long[]> map = new HashMap<>();
         Map<String, Integer> counts = new HashMap<>();
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery(
-                "SELECT merchant, cents FROM txn WHERE in_expense=1 AND category=? AND ts>=? AND ts<?",
-                new String[]{category, String.valueOf(fromTs), String.valueOf(toTs)});
+        Cursor c = category == null
+                ? db.rawQuery("SELECT merchant, cents FROM txn WHERE in_expense=1 AND ts>=? AND ts<? ORDER BY cents DESC",
+                        new String[]{String.valueOf(fromTs), String.valueOf(toTs)})
+                : db.rawQuery("SELECT merchant, cents FROM txn WHERE in_expense=1 AND category=? AND ts>=? AND ts<?",
+                        new String[]{category, String.valueOf(fromTs), String.valueOf(toTs)});
         try {
             while (c.moveToNext()) {
                 String m = Crypto.decrypt(c.getString(0));

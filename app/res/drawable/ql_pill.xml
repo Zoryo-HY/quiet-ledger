@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 淡金小标签：只用于状态与极小的强调 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/gold_soft" />
+    <corners android:radius="100dp" />
+</shape>

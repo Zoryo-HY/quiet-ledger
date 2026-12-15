@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 描边按钮：设置页里的次要动作 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/transparent" />
+    <stroke android:width="1px" android:color="@color/line" />
+    <corners android:radius="8dp" />
+</shape>

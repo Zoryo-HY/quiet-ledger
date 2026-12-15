@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 墨纸账簿 · 深色：深墨黑 + 暖白文字 + 浅赭金 -->
+    <color name="bg">#FF0E0F11</color>
+    <color name="card">#FF16181A</color>
+    <color name="ink">#FFF2F2F0</color>
+    <color name="ink2">#FF9AA0A6</color>
+    <color name="ink3">#FF6A7076</color>
+    <color name="line">#FF26282B</color>
+    <color name="gold">#FFD4AF37</color>
+    <color name="gold_soft">#FF2A2416</color>
+    <color name="red">#FFD06A5F</color>
+    <color name="warn_bg">#FF241F14</color>
+    <color name="warn_ink">#FFD9B44A</color>
+    <color name="white">#FFF2F2F0</color>
+
+    <color name="green">#FFD4AF37</color>
+    <color name="green_dark">#FFF2F2F0</color>
+    <color name="green_soft">#FF2A2416</color>
+    <color name="amber">#FFD9B44A</color>
+    <color name="amber_soft">#FF241F14</color>
+</resources>

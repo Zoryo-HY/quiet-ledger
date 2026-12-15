@@ -1,30 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  一笔账：商户名 / 时间与分类 / 金额。
+  分类只用「饭」「行」「买」这样的文字标记，不给每类配彩色图标。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingTop="11dp"
-    android:paddingBottom="11dp">
+    android:paddingTop="13dp"
+    android:paddingBottom="13dp">
 
     <TextView
         android:id="@+id/icon"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="@drawable/bg_icon"
+        android:layout_width="24dp"
+        android:layout_height="wrap_content"
         android:gravity="center"
-        android:text="餐"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        android:textColor="@color/ink2" />
+        android:text="饭"
+        android:textSize="11sp"
+        android:textColor="@color/ink3"
+        android:letterSpacing="0.02" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:layout_marginLeft="12dp"
-        android:layout_marginRight="8dp">
+        android:layout_marginLeft="8dp"
+        android:layout_marginRight="10dp">
 
         <TextView
             android:id="@+id/merchant"
@@ -32,8 +35,7 @@
             android:layout_height="wrap_content"
             android:text=""
             android:textColor="@color/ink"
-            android:textSize="14sp"
-            android:textStyle="bold"
+            android:textSize="15sp"
             android:singleLine="true"
             android:ellipsize="end" />
 
@@ -44,8 +46,9 @@
             android:text=""
             android:textColor="@color/ink3"
             android:textSize="11sp"
-            android:layout_marginTop="3dp"
-            android:singleLine="true" />
+            android:layout_marginTop="4dp"
+            android:singleLine="true"
+            android:ellipsize="end" />
     </LinearLayout>
 
     <TextView
@@ -55,5 +58,5 @@
         android:text=""
         android:textColor="@color/ink"
         android:textSize="15sp"
-        android:textStyle="bold" />
+        android:fontFeatureSettings="tnum" />
 </LinearLayout>

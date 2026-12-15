@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 提示条：权限没开时用，暖黄纸感，不刺眼 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/warn_bg" />
+    <stroke android:width="1px" android:color="#33C9A227" />
+    <corners android:radius="10dp" />
+</shape>

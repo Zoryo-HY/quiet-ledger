@@ -36,7 +36,12 @@
         <activity
             android:name=".CategoryActivity"
             android:exported="false"
-            android:label="支出结构" />
+            android:label="统计" />
+
+        <activity
+            android:name=".DetailActivity"
+            android:exported="false"
+            android:label="记录详情" />
 
         <service
             android:name=".PayListener"

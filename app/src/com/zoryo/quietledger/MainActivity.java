@@ -1,31 +1,27 @@
 package com.zoryo.quietledger;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
 import android.database.Cursor;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.WindowManager;
-import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
-public class MainActivity extends Activity {
+/**
+ * 首页 · 账目。
+ * 金额是这一页的重心，其余一切都退到后面去。
+ */
+public class MainActivity extends BaseActivity {
 
-    private TextView monthLabel, total, subtitle, statusChip, listHint, prevMonth, nextMonth;
+    private TextView monthLabel, total, subtitle, todayTotal, monthCount, statusChip, prevMonth, nextMonth;
     private LinearLayout list, warnBanner;
     /** 0 是本月，-1 是上月 */
     private int monthOffset;
@@ -44,8 +40,9 @@ public class MainActivity extends Activity {
         nextMonth = findViewById(R.id.nextMonth);
         total = findViewById(R.id.total);
         subtitle = findViewById(R.id.subtitle);
+        todayTotal = findViewById(R.id.todayTotal);
+        monthCount = findViewById(R.id.monthCount);
         statusChip = findViewById(R.id.statusChip);
-        listHint = findViewById(R.id.listHint);
         list = findViewById(R.id.list);
         warnBanner = findViewById(R.id.warnBanner);
 
@@ -55,11 +52,10 @@ public class MainActivity extends Activity {
         prevMonth.setOnClickListener(v -> shiftMonth(-1));
         nextMonth.setOnClickListener(v -> shiftMonth(1));
 
-        findViewById(R.id.tabSettings).setOnClickListener(v ->
-                startActivity(new Intent(MainActivity.this, SettingsActivity.class)));
-
+        findViewById(R.id.openSettings).setOnClickListener(v -> openSettings());
+        findViewById(R.id.tabSettings).setOnClickListener(v -> openSettings());
         findViewById(R.id.tabCategory).setOnClickListener(v ->
-                startActivity(new Intent(MainActivity.this, CategoryActivity.class)));
+                startActivity(new Intent(this, CategoryActivity.class)));
 
         warnBanner.setOnClickListener(v -> openListenerSettings());
     }
@@ -67,15 +63,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
-        if (sp.getBoolean("secure", true)) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        } else {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        }
+        applySecure();
         int off = prefs().getInt("month_offset", monthOffset);
         monthOffset = Math.min(0, off);
         refresh();
+    }
+
+    private void openSettings() {
+        startActivity(new Intent(this, SettingsActivity.class));
     }
 
     private boolean listenerOn() {
@@ -96,7 +91,7 @@ public class MainActivity extends Activity {
 
     private void shiftMonth(int delta) {
         int next = monthOffset + delta;
-        if (next > 0) return;   // 还没到的月份没必要翻
+        if (next > 0) return;
         monthOffset = next;
         prefs().edit().putInt("month_offset", monthOffset).apply();
         refresh();
@@ -112,26 +107,40 @@ public class MainActivity extends Activity {
 
         monthLabel.setText(Range.title(monthOffset));
         nextMonth.setEnabled(monthOffset < 0);
-        nextMonth.setAlpha(monthOffset < 0 ? 1f : 0.35f);
+        nextMonth.setAlpha(monthOffset < 0 ? 1f : 0.3f);
         total.setText(money(sum));
+        monthCount.setText(String.valueOf(count));
+
+        // 今天花了多少；翻到别的月份就没意义了
+        if (monthOffset == 0) {
+            Calendar c = Calendar.getInstance();
+            c.set(Calendar.HOUR_OF_DAY, 0);
+            c.set(Calendar.MINUTE, 0);
+            c.set(Calendar.SECOND, 0);
+            c.set(Calendar.MILLISECOND, 0);
+            long dayStart = c.getTimeInMillis();
+            todayTotal.setText(money(db.sumCents(dayStart, dayStart + 86_400_000L)));
+        } else {
+            todayTotal.setText("—");
+        }
 
         boolean on = listenerOn();
         warnBanner.setVisibility(on ? View.GONE : View.VISIBLE);
 
         long last = db.lastCapturedTs();
         if (!on) {
-            statusChip.setText("未开启");
+            statusChip.setText("未授权");
         } else if (last <= 0) {
             statusChip.setText("等第一笔");
         } else {
-            statusChip.setText(ago(last) + "抓到");
+            statusChip.setText(ago(last) + "记下");
         }
 
         String label = Range.label(monthOffset);
         if (count == 0) {
             subtitle.setText(label + "还没有记录");
         } else {
-            subtitle.setText(label + " " + count + " 笔 · 全部自动采集");
+            subtitle.setText(label + " " + count + " 笔 · 自动记录");
         }
 
         list.removeAllViews();
@@ -158,7 +167,7 @@ public class MainActivity extends Activity {
                     addDayHeader(dayKey, ts);
                     lastDay = dayKey;
                 }
-                addRow(id, merchant, d, category, channel, cents, kind, suspect, note, inExpense);
+                addRow(id, merchant, d, category, cents, kind, suspect, note, inExpense);
                 rows++;
             }
         } finally {
@@ -167,9 +176,6 @@ public class MainActivity extends Activity {
 
         if (rows == 0) {
             addEmpty();
-            listHint.setText("");
-        } else {
-            listHint.setText(rows + " 条 · 长按可改");
         }
     }
 
@@ -179,147 +185,76 @@ public class MainActivity extends Activity {
         c.setTimeInMillis(ts);
         String week = WEEK[c.get(Calendar.DAY_OF_WEEK)];
         tv.setText(day + " · " + week);
-        tv.setTextSize(11f);
+        tv.setTextSize(10f);
         tv.setTextColor(getColor(R.color.ink3));
+        tv.setLetterSpacing(0.14f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(16);
+        lp.topMargin = dp(20);
         lp.bottomMargin = dp(2);
-        lp.leftMargin = dp(6);
         tv.setLayoutParams(lp);
         list.addView(tv);
     }
 
-    private void addRow(final long id, final String merchant, Date d, String category, String channel,
-                        int cents, int kind, boolean suspect, String note, boolean inExpense) {
+    private void addRow(final long id, final String merchant, Date d, final String category,
+                        int cents, int kind, boolean suspect, final String note, final boolean inExpense) {
         View row = LayoutInflater.from(this).inflate(R.layout.item_txn, list, false);
-        TextView icon = row.findViewById(R.id.icon);
+        TextView glyph = row.findViewById(R.id.icon);
         TextView m = row.findViewById(R.id.merchant);
-        TextView me = row.findViewById(R.id.meta);
+        TextView meta = row.findViewById(R.id.meta);
         TextView amt = row.findViewById(R.id.amount);
 
-        icon.setText(Rules.glyph(category));
-        icon.setTextColor(Rules.colorOfGlyph(category));
-        if (icon.getBackground() instanceof GradientDrawable) {
-            GradientDrawable g = (GradientDrawable) icon.getBackground().mutate();
-            g.setColor(Rules.color(category));
-            icon.setBackground(g);
-        }
+        String cat = category == null || category.isEmpty() ? Rules.OTHER : category;
+        glyph.setText(Rules.glyph(cat));
 
-        StringBuilder meta = new StringBuilder();
-        meta.append(hm.format(d)).append(" · ").append(category).append(" · ").append(channel);
-        if (suspect) meta.append(" · 疑似重复");
-        if (!inExpense) meta.append(" · 不计入");
-        if (note != null && !note.isEmpty()) meta.append(" · ").append(note);
+        StringBuilder sb = new StringBuilder();
+        sb.append(cat).append(" · ").append(hm.format(d));
+        if (!inExpense) sb.append(" · 不计入");
+        if (suspect) sb.append(" · 疑似重复");
+        if (note != null && !note.isEmpty()) sb.append(" · ").append(note);
 
         m.setText(merchant);
-        me.setText(meta.toString());
-        if (suspect) {
-            me.setTextColor(getColor(R.color.amber));
-        }
-        if (!inExpense || kind == 1) {
+        meta.setText(sb.toString());
+
+        if (!inExpense) {
             amt.setText(money(cents));
             amt.setTextColor(getColor(R.color.ink3));
         } else {
-            amt.setText("-" + money(cents));
+            amt.setText("−" + money(cents));
             amt.setTextColor(getColor(R.color.ink));
         }
+
+        row.setOnClickListener(v -> {
+            Intent i = new Intent(MainActivity.this, DetailActivity.class);
+            i.putExtra("id", id);
+            startActivity(i);
+        });
         row.setOnLongClickListener(v -> {
-            edit(id, merchant, category, note, inExpense);
+            EditPanel.show(MainActivity.this, id, merchant, category, note, inExpense, this::refresh);
             return true;
         });
         list.addView(row);
     }
 
-    /** 长按一笔：改分类、写备注、决定算不算支出 */
-    private void edit(final long id, final String merchant, final String category,
-                      final String note, final boolean inExpense) {
-        String state = "分类：" + category
-                + "\n备注：" + (note == null || note.isEmpty() ? "（空）" : note)
-                + "\n计入支出：" + (inExpense ? "是" : "否");
-        String[] items = {"改分类", "写备注", inExpense ? "不算支出" : "算作支出"};
-        new AlertDialog.Builder(this)
-                .setTitle(merchant)
-                .setMessage(state)
-                .setItems(items, (d, which) -> {
-                    if (which == 0) {
-                        fixCategory(id, merchant, category);
-                    } else if (which == 1) {
-                        editNote(id, note);
-                    } else {
-                        Ledger.get(this).setInExpense(id, !inExpense);
-                        refresh();
-                        Toast.makeText(this, inExpense ? "已设为不计入支出" : "已设为计入支出",
-                                Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("关闭", null)
-                .show();
-    }
-
-    private void editNote(final long id, String current) {
-        final EditText et = new EditText(this);
-        et.setText(current == null ? "" : current);
-        et.setHint("比如：给妹妹的生活费、公司能报");
-        et.setMaxLines(3);
-        et.setPadding(dp(4), dp(4), dp(4), dp(4));
-        FrameLayout box = new FrameLayout(this);
-        box.setPadding(dp(22), dp(6), dp(22), 0);
-        box.addView(et);
-        new AlertDialog.Builder(this)
-                .setTitle("备注")
-                .setMessage("只有这台手机能看懂，会跟商户名一起加密。")
-                .setView(box)
-                .setPositiveButton("保存", (d, w) -> {
-                    Ledger.get(this).setNote(id, et.getText().toString());
-                    refresh();
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    /** 长按一笔改分类，改过的商户名会被记住 */
-    private void fixCategory(final long id, final String merchant, final String current) {
-        final String[] names = Rules.names();
-        int checked = 0;
-        for (int i = 0; i < names.length; i++) {
-            if (names[i].equals(current)) checked = i;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("这笔算哪类？")
-                .setSingleChoiceItems(names, checked, (d, which) -> {
-                    String cat = names[which];
-                    Ledger db = Ledger.get(this);
-                    db.setCategory(id, cat);
-                    db.remember(merchant, cat);
-                    d.dismiss();
-                    refresh();
-                    Toast.makeText(this, "已改成「" + cat + "」，同类商户下次自动归这里", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
     private void addEmpty() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(22), dp(40), dp(22), dp(20));
+        box.setPadding(0, dp(44), 0, dp(24));
 
         TextView t = new TextView(this);
-        t.setText("还没有记录");
-        t.setTextSize(15f);
+        t.setText("这里还没有记录");
+        t.setTextSize(14f);
         t.setTextColor(getColor(R.color.ink2));
-        t.getPaint().setFakeBoldText(true);
         box.addView(t);
 
         TextView d = new TextView(this);
-        d.setText("去微信付一笔，几秒后账就会自己出现在这里。\n想先看看界面，可以去设置里插几条示例。");
+        d.setText("当符合条件的消费通知出现时，记录会自动保存在这里。\n想先看看效果，可以去设置里插几条示例。");
         d.setTextSize(12f);
         d.setTextColor(getColor(R.color.ink3));
         d.setLineSpacing(dp(4), 1f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
         d.setLayoutParams(lp);
         box.addView(d);
 

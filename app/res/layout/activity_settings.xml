@@ -1,68 +1,78 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  设置。这一页的重点是"诚实"：不给你一个开关了事，
+  而是把软件正在做什么、没有做什么，一行一行写成人话。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@color/bg">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingLeft="20dp"
-        android:paddingRight="20dp"
-        android:paddingTop="22dp"
-        android:paddingBottom="14dp">
-
-        <TextView
-            android:id="@+id/back"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="‹"
-            android:textColor="@color/ink"
-            android:textSize="24sp"
-            android:paddingRight="12dp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="设置"
-            android:textColor="@color/ink"
-            android:textSize="20sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:scrollbars="none"
-        android:paddingLeft="16dp"
-        android:paddingRight="16dp"
         android:clipToPadding="false">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingBottom="28dp">
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:paddingBottom="36dp">
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="24dp">
+
+                <TextView
+                    android:id="@+id/back"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="‹ 账目"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.1"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:paddingRight="12dp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="设置"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.2" />
+            </LinearLayout>
+
+            <!-- ① 记录 -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="采集通道"
+                android:text="记录"
                 android:textColor="@color/ink3"
-                android:textSize="11.5sp"
-                android:layout_marginLeft="6dp"
-                android:layout_marginBottom="8dp" />
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="26dp"
+                android:layout_marginBottom="10dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:background="@drawable/bg_card"
-                android:padding="16dp">
+                android:background="@drawable/ql_card"
+                android:padding="18dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -71,143 +81,133 @@
                     android:gravity="center_vertical">
 
                     <TextView
-                        android:id="@+id/chanState"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="通知解析"
+                        android:text="通知读取权限"
                         android:textColor="@color/ink"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/chanBadge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="未开启"
-                        android:textColor="@color/amber"
+                        android:textColor="@color/warn_ink"
                         android:textSize="11sp" />
                 </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="读微信支付、支付宝、云闪付、银行 App 的付款通知。只在本机解析，通知原文不留存。"
-                    android:textColor="@color/ink2"
-                    android:textSize="11.5sp"
-                    android:layout_marginTop="7dp"
-                    android:lineSpacingExtra="3dp" />
-
-                <TextView
-                    android:id="@+id/btnOpenPerm"
-                    android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="13dp"
-                    android:background="@drawable/bg_pill"
-                    android:gravity="center"
-                    android:text="去打开通知使用权"
-                    android:textColor="@color/green"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="自检"
-                android:textColor="@color/ink3"
-                android:textSize="11.5sp"
-                android:layout_marginLeft="6dp"
-                android:layout_marginTop="20dp"
-                android:layout_marginBottom="8dp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:background="@drawable/bg_card"
-                android:padding="16dp">
+                    android:text="系统通知访问正常时，符合条件的支付通知会被自动解析成账目。关掉这一项，App 就什么都收不到。"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:lineSpacingExtra="4dp"
+                    android:layout_marginTop="7dp" />
 
                 <TextView
                     android:id="@+id/lastNotif"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="最后一条通知：还没有"
-                    android:textColor="@color/ink"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:layout_marginTop="10dp" />
 
                 <TextView
                     android:id="@+id/todayStat"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="今天还没收到支付类通知"
-                    android:textColor="@color/ink2"
-                    android:textSize="11.5sp"
-                    android:layout_marginTop="7dp"
-                    android:lineSpacingExtra="3dp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="付款后这里没动静，多半是通知使用权被系统收回，或者后台被杀了。"
                     android:textColor="@color/ink3"
                     android:textSize="11sp"
-                    android:layout_marginTop="7dp"
-                    android:lineSpacingExtra="3dp" />
+                    android:layout_marginTop="3dp" />
 
                 <TextView
-                    android:id="@+id/btnProbe"
-                    android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="13dp"
-                    android:background="@drawable/bg_pill"
-                    android:gravity="center"
-                    android:text="看最近解析明细"
-                    android:textColor="@color/green"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnCopyProbe"
-                    android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="9dp"
-                    android:background="@drawable/bg_card"
-                    android:gravity="center"
-                    android:text="复制诊断信息"
+                    android:id="@+id/btnOpenPerm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/ql_ghost"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp"
+                    android:paddingTop="9dp"
+                    android:paddingBottom="9dp"
+                    android:text="去打开通知读取"
                     android:textColor="@color/ink2"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:textSize="11sp"
+                    android:layout_marginTop="14dp" />
             </LinearLayout>
 
+            <!-- ② 数据 -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="安全"
+                android:text="数据"
                 android:textColor="@color/ink3"
-                android:textSize="11.5sp"
-                android:layout_marginLeft="6dp"
-                android:layout_marginTop="20dp"
-                android:layout_marginBottom="8dp" />
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="24dp"
+                android:layout_marginBottom="10dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:background="@drawable/bg_card"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
-                android:paddingTop="4dp"
-                android:paddingBottom="4dp">
+                android:background="@drawable/ql_card"
+                android:padding="18dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="本地加密 · 正常"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="商户名和备注用系统密钥库加密后保存，换一台手机、拷走数据库都读不出来。"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:lineSpacingExtra="4dp"
+                    android:layout_marginTop="6dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="16dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="云端上传 · 不使用"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="账目不会上传到任何服务器。App 只在检查新版本时访问一次网络。"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:lineSpacingExtra="4dp"
+                    android:layout_marginTop="6dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="14dp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingTop="13dp"
-                    android:paddingBottom="13dp">
+                    android:gravity="center_vertical">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -218,18 +218,17 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="禁止截屏"
+                            android:text="遮挡任务预览"
                             android:textColor="@color/ink"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
+                            android:textSize="13sp" />
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="防止聊天时误把账目截出去"
+                            android:text="最近任务里不显示账目截图"
                             android:textColor="@color/ink3"
                             android:textSize="11sp"
-                            android:layout_marginTop="3dp" />
+                            android:layout_marginTop="4dp" />
                     </LinearLayout>
 
                     <Switch
@@ -237,212 +236,254 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
                 </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/line" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingTop="13dp"
-                    android:paddingBottom="13dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="商户名加密"
-                            android:textColor="@color/ink"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="密钥由系统钥匙串保管，App 也读不出明文钥"
-                            android:textColor="@color/ink3"
-                            android:textSize="11sp"
-                            android:layout_marginTop="3dp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="已开启"
-                        android:textColor="@color/green"
-                        android:textSize="11.5sp" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/line" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingTop="13dp"
-                    android:paddingBottom="13dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="数据存放"
-                            android:textColor="@color/ink"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="只在本机，不联网上传，不支持云备份"
-                            android:textColor="@color/ink3"
-                            android:textSize="11sp"
-                            android:layout_marginTop="3dp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="仅本机"
-                        android:textColor="@color/ink3"
-                        android:textSize="11.5sp" />
-                </LinearLayout>
             </LinearLayout>
 
+            <!-- ③ 外观 -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="数据"
+                android:text="外观"
                 android:textColor="@color/ink3"
-                android:textSize="11.5sp"
-                android:layout_marginLeft="6dp"
-                android:layout_marginTop="20dp"
-                android:layout_marginBottom="8dp" />
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="24dp"
+                android:layout_marginBottom="10dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:background="@drawable/bg_card"
-                android:padding="16dp">
+                android:background="@drawable/ql_card"
+                android:paddingLeft="18dp"
+                android:paddingRight="18dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp">
+
+                <LinearLayout
+                    android:id="@+id/themeFollow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="跟随系统"
+                        android:textColor="@color/ink"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/themeFollowMark"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="✓"
+                        android:textColor="@color/gold"
+                        android:textSize="13sp"
+                        android:visibility="invisible" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
+
+                <LinearLayout
+                    android:id="@+id/themeLight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="浅色 · 墨纸"
+                        android:textColor="@color/ink"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/themeLightMark"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="✓"
+                        android:textColor="@color/gold"
+                        android:textSize="13sp"
+                        android:visibility="invisible" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
+
+                <LinearLayout
+                    android:id="@+id/themeDark"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="深色 · 墨夜"
+                        android:textColor="@color/ink"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/themeDarkMark"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="✓"
+                        android:textColor="@color/gold"
+                        android:textSize="13sp"
+                        android:visibility="invisible" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ④ 记录管理 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="记录管理"
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="24dp"
+                android:layout_marginBottom="10dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/ql_card"
+                android:paddingLeft="18dp"
+                android:paddingRight="18dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="6dp">
 
                 <TextView
                     android:id="@+id/dbInfo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="已有 0 条记录"
-                    android:textColor="@color/ink"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="还没接到真实付款时，可以先插几条示例，看看界面长什么样。"
-                    android:textColor="@color/ink2"
-                    android:textSize="11.5sp"
-                    android:layout_marginTop="6dp"
-                    android:lineSpacingExtra="3dp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="导出是明文，商户名会被还原，别随手发到群里。建议存到手机本地的「下载」里，或者自己的网盘。"
+                    android:text="还没有任何记录"
                     android:textColor="@color/ink3"
                     android:textSize="11sp"
-                    android:layout_marginTop="10dp"
-                    android:lineSpacingExtra="3dp" />
+                    android:paddingBottom="12dp" />
 
                 <TextView
                     android:id="@+id/btnExportCsv"
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_pill"
-                    android:gravity="center"
-                    android:text="导出 CSV（用 Excel 看）"
-                    android:textColor="@color/green"
+                    android:layout_height="wrap_content"
+                    android:text="导出 CSV 表格"
+                    android:textColor="@color/ink"
                     android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
 
                 <TextView
                     android:id="@+id/btnExportJson"
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="9dp"
-                    android:background="@drawable/bg_card"
-                    android:gravity="center"
-                    android:text="导出 JSON（留档备份）"
-                    android:textColor="@color/ink2"
+                    android:layout_height="wrap_content"
+                    android:text="导出 JSON 备份"
+                    android:textColor="@color/ink"
                     android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp" />
 
                 <View
                     android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/line"
-                    android:layout_marginTop="14dp"
-                    android:layout_marginBottom="2dp" />
+                    android:layout_height="1px"
+                    android:background="@color/line" />
+
+                <TextView
+                    android:id="@+id/btnProbe"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="看最近解析了什么"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp"
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
+
+                <TextView
+                    android:id="@+id/btnCopyProbe"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="复制诊断信息"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp"
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
 
                 <TextView
                     android:id="@+id/btnSeed"
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_pill"
-                    android:gravity="center"
-                    android:text="插入示例记录"
-                    android:textColor="@color/green"
+                    android:layout_height="wrap_content"
+                    android:text="插入几条示例记录"
+                    android:textColor="@color/ink"
                     android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
 
                 <TextView
                     android:id="@+id/btnClear"
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="9dp"
-                    android:background="@drawable/bg_card"
-                    android:gravity="center"
-                    android:text="清空全部记录"
+                    android:layout_height="wrap_content"
+                    android:text="清空所有记录"
                     android:textColor="@color/red"
                     android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp" />
             </LinearLayout>
 
+            <!-- ⑤ 关于 -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="关于"
                 android:textColor="@color/ink3"
-                android:textSize="11.5sp"
-                android:layout_marginLeft="6dp"
-                android:layout_marginTop="20dp"
-                android:layout_marginBottom="8dp" />
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="24dp"
+                android:layout_marginBottom="10dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:background="@drawable/bg_card"
-                android:padding="16dp">
+                android:background="@drawable/ql_card"
+                android:padding="18dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -455,51 +496,56 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="当前版本 1.0"
+                        android:text="当前版本"
                         android:textColor="@color/ink"
-                        android:textSize="13.5sp"
-                        android:textStyle="bold" />
+                        android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/verBadge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text=""
-                        android:textColor="@color/green"
+                        android:textColor="@color/gold"
                         android:textSize="11sp" />
                 </LinearLayout>
 
                 <TextView
-                    android:layout_width="match_parent"
+                    android:id="@+id/btnCheck"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="新版本从 GitHub 下载，装的时候系统会让你点一次「安装」。只有点检查更新时才会联网。"
+                    android:background="@drawable/ql_ghost"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp"
+                    android:paddingTop="9dp"
+                    android:paddingBottom="9dp"
+                    android:text="检查更新"
                     android:textColor="@color/ink2"
-                    android:textSize="11.5sp"
-                    android:layout_marginTop="7dp"
-                    android:lineSpacingExtra="3dp" />
+                    android:textSize="11sp"
+                    android:layout_marginTop="12dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="14dp" />
 
                 <TextView
-                    android:id="@+id/btnCheck"
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="13dp"
-                    android:background="@drawable/bg_pill"
-                    android:gravity="center"
-                    android:text="检查更新"
-                    android:textColor="@color/green"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                    android:layout_height="wrap_content"
+                    android:text="它是怎么工作的"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="无感记账 · 只读记账\n不接支付、不代扣、不模拟登录、不上传明细。"
-                android:textColor="@color/ink3"
-                android:textSize="10.5sp"
-                android:layout_marginTop="22dp"
-                android:layout_marginLeft="6dp"
-                android:lineSpacingExtra="3dp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="系统会把每条通知交给 App 一次。这里只读微信、支付宝、银行这几类付款通知里的商户和金额，读到就存进本机数据库，读不到就丢弃。不走无障碍，不读屏幕，不读聊天记录。"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:lineSpacingExtra="5dp"
+                    android:layout_marginTop="7dp" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

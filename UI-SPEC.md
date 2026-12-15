@@ -88,3 +88,9 @@
 4. 统计页（黑白柱状 + 排行）
 5. 详情页（独立 Activity，讲清来源与本机）
 6. 设置页改为状态陈述式
+
+---
+
+## 六、落地进度
+
+以上六步已在 v1.6 全部落进代码（`colors.xml` / `values-night` / `activity_main` / `activity_category` / `activity_detail` / `DayChart` / `BaseActivity`），编译通过，**待真机验证**。

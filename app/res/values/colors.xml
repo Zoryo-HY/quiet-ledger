@@ -1,20 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ink">#FF14181F</color>
-    <color name="ink2">#FF5A6472</color>
-    <color name="ink3">#FF9AA3AF</color>
-    <color name="line">#FFE9ECF1</color>
-    <color name="bg">#FFF6F7F9</color>
-    <color name="card">#FFFFFFFF</color>
-    <color name="green">#FF0E9F6E</color>
-    <color name="green_dark">#FF0A7D57</color>
-    <color name="green_soft">#FFE6F6F0</color>
-    <color name="red">#FFD64545</color>
-    <color name="amber">#FFB7791F</color>
-    <color name="amber_soft">#FFFCF3E3</color>
+    <!-- 墨纸账簿 · 浅色（默认）。深色版在 values-night/colors.xml 覆盖同名项 -->
+    <color name="bg">#FFFAF9F7</color>
+    <color name="card">#FFF1F0ED</color>
+    <color name="ink">#FF16181A</color>
+    <color name="ink2">#FF6B6F76</color>
+    <color name="ink3">#FFA0A4AB</color>
+    <color name="line">#FFE6E4DF</color>
+    <color name="gold">#FFC9A227</color>
+    <color name="gold_soft">#FFF3ECD6</color>
+    <color name="red">#FFB4453C</color>
+    <color name="warn_bg">#FFFCF6E6</color>
+    <color name="warn_ink">#FF8A6A1F</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- 兼容旧引用：绿色体系已废弃，指向新色板 -->
+    <color name="green">#FFC9A227</color>
+    <color name="green_dark">#FF16181A</color>
+    <color name="green_soft">#FFF3ECD6</color>
+    <color name="amber">#FF8A6A1F</color>
+    <color name="amber_soft">#FFFCF6E6</color>
+
     <!-- 图标用：墨底、暖纸、赭金 -->
-    <color name="icon_bg">#FF16181A</color>
+    <color name="icon_bg">#FF0E0F11</color>
     <color name="icon_paper">#FFFAF9F7</color>
     <color name="icon_gold">#FFC9A227</color>
     <color name="transparent">#00000000</color>

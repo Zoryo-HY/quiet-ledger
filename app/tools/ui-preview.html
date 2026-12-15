@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>无感记账 · UI 排版校验</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 26px; background: #cfcfca;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    display: flex; gap: 22px; align-items: flex-start;
+  }
+  .phone {
+    width: 360px; height: 760px; border-radius: 26px; overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 12px 34px rgba(0,0,0,.20);
+    font-size: 13px; letter-spacing: 0;
+  }
+  .light { background: #FAF9F7; color: #16181A; }
+  .dark  { background: #0E0F11; color: #F2F2F0; }
+  .status { height: 24px; flex: none; }
+  .scroll { flex: 1; overflow: hidden; padding: 0 24px; }
+
+  .brandline { display: flex; align-items: center; justify-content: space-between; margin-top: 20px; }
+  .brand { font-size: 11px; letter-spacing: 3.3px; color: #A0A4AB; }
+  .dark .brand { color: #6A7076; }
+  .link { font-size: 11px; letter-spacing: 1.3px; color: #A0A4AB; }
+  .dark .link { color: #6A7076; }
+
+  .monthline { display: flex; align-items: center; margin-top: 18px; margin-left: -8px; }
+  .arrow { width: 32px; height: 32px; line-height: 30px; text-align: center; font-size: 20px; color: #A0A4AB; }
+  .dark .arrow { color: #6A7076; }
+  .mlabel { font-size: 13px; letter-spacing: .5px; color: #6B6F76; white-space: nowrap; }
+  .dark .mlabel { color: #9AA0A6; }
+  .kicker { font-size: 10px; letter-spacing: 2.4px; color: #A0A4AB; }
+  .dark .kicker { color: #6A7076; }
+  .monthline + .kicker { margin-left: -4px; }
+
+  .amount { display: flex; align-items: flex-end; margin-top: 10px; }
+  .cur { font-size: 20px; color: #A0A4AB; padding: 0 5px 11px 0; }
+  .dark .cur { color: #6A7076; }
+  .num {
+    font-size: 34px; font-weight: 700; letter-spacing: -1.3px; line-height: 1;
+    font-family: Consolas, "Courier New", monospace;
+  }
+  .sub { font-size: 11px; letter-spacing: .5px; color: #A0A4AB; margin-top: 9px; }
+  .dark .sub { color: #6A7076; }
+
+  .card { background: #F1F0ED; border: 1px solid #E6E4DF; border-radius: 10px; }
+  .dark .card { background: #16181A; border-color: #26282B; }
+  .dual { display: flex; margin-top: 22px; padding: 16px 0; }
+  .col { flex: 1; min-width: 0; padding-left: 18px; }
+  .dual .sep { width: 1px; background: #E6E4DF; height: 34px; align-self: center; }
+  .dark .dual .sep { background: #26282B; }
+  .k { font-size: 10px; letter-spacing: 1.6px; color: #A0A4AB; white-space: nowrap; }
+  .dark .k { color: #6A7076; }
+  .v { font-size: 17px; margin-top: 6px; font-family: Consolas, "Courier New", monospace; }
+
+  .secline { display: flex; align-items: center; justify-content: space-between; margin-top: 28px; }
+  .chip { font-size: 10px; letter-spacing: .6px; color: #C9A227; }
+  .dark .chip { color: #D4AF37; }
+  hr { border: 0; height: 1px; background: #E6E4DF; margin: 9px 0 0; }
+  .dark hr { background: #26282B; }
+
+  .day { font-size: 10px; letter-spacing: 1.4px; color: #A0A4AB; margin-top: 18px; margin-bottom: 2px; }
+  .dark .day { color: #6A7076; }
+
+  .item { display: flex; width: 100%; align-items: center; padding: 13px 0; }
+  .glyph { width: 24px; text-align: center; font-size: 11px; color: #A0A4AB; }
+  .dark .glyph { color: #6A7076; }
+  .mid { flex: 1 1 0; width: 0; min-width: 0; padding: 0 10px 0 8px; overflow: hidden; }
+  .m { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { font-size: 11px; color: #A0A4AB; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dark .meta { color: #6A7076; }
+  .amt { flex: none; font-size: 15px; font-family: Consolas, "Courier New", monospace; }
+  .muted { color: #A0A4AB; }
+  .dark .muted { color: #6A7076; }
+
+  .nav { flex: none; border-top: 1px solid #E6E4DF; display: flex; padding: 12px 0 16px; }
+  .dark .nav { border-top-color: #26282B; }
+  .tab { flex: 1; text-align: center; font-size: 12px; letter-spacing: .6px; color: #A0A4AB; }
+  .dark .tab { color: #6A7076; }
+  .tab.on { color: #16181A; font-weight: 700; }
+  .dark .tab.on { color: #F2F2F0; }
+  .dot { width: 4px; height: 4px; border-radius: 50%; background: #C9A227; margin: 5px auto 0; }
+  .dark .dot { background: #D4AF37; }
+  .dot.hide { background: transparent; }
+
+  /* 统计页 */
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 128px; margin-top: 14px; padding-bottom: 16px; border-bottom: 1px solid #E6E4DF; position: relative; }
+  .dark .chart { border-bottom-color: #26282B; }
+  .bar { flex: 1; background: #A0A4AB; border-radius: 1.5px; }
+  .bar.gold { background: #C9A227; }
+  .axis { display: flex; justify-content: space-between; font-size: 8px; color: #A0A4AB; margin-top: 4px; }
+
+  .catrow { padding: 10px 0 11px; }
+  .catline { display: flex; width: 100%; align-items: center; }
+  .catname { flex: 1 1 0; width: 0; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .catamt { flex: none; font-size: 13px; font-family: Consolas, "Courier New", monospace; }
+  .catpct { flex: none; width: 52px; text-align: right; font-size: 10px; color: #A0A4AB; font-family: Consolas, "Courier New", monospace; }
+  .track { height: 2px; background: #E6E4DF; border-radius: 2px; margin-top: 9px; }
+  .dark .track { background: #26282B; }
+  .fill { height: 2px; background: #6B6F76; border-radius: 2px; }
+  .dark .fill { background: #9AA0A6; }
+  .fill.gold { background: #C9A227; }
+  .dark .fill.gold { background: #D4AF37; }
+
+  /* 详情 */
+  .rows { margin-top: 26px; }
+  .hl { display: flex; padding: 15px 0; }
+  .hl .lab { width: 88px; font-size: 12px; color: #A0A4AB; }
+  .dark .hl .lab { color: #6A7076; }
+  .hl .val { font-size: 12px; }
+  .ghostbtn { border: 1px solid #E6E4DF; border-radius: 8px; text-align: center; padding: 13px; font-size: 12px; color: #6B6F76; margin-top: 26px; }
+  .dark .ghostbtn { border-color: #26282B; color: #9AA0A6; }
+  .note { font-size: 11px; line-height: 1.7; color: #A0A4AB; margin-top: 20px; }
+  .dark .note { color: #6A7076; }
+</style>
+</head>
+<body>
+
+<!-- ① 首页 · 浅色 -->
+<div class="phone light">
+  <div class="status"></div>
+  <div class="scroll">
+    <div class="brandline"><span class="brand">无感记账</span><span class="link">设置</span></div>
+    <div class="monthline"><span class="arrow">‹</span><span class="mlabel">2026 年 12 月</span><span class="arrow">›</span></div>
+    <div class="kicker">月度账目</div>
+    <div class="amount"><span class="cur">¥</span><span class="num">3,286.50</span></div>
+    <div class="sub">本月 46 笔 · 自动记录</div>
+
+    <div class="card dual">
+      <div class="col"><div class="k">今日支出</div><div class="v">128.00</div></div>
+      <div class="sep"></div>
+      <div class="col"><div class="k">本月笔数</div><div class="v">46 笔</div></div>
+    </div>
+
+    <div class="secline"><span class="kicker">最近记录</span><span class="chip">3 分钟前记下</span></div>
+    <hr>
+
+    <div class="day">12 月 14 日 · 周日</div>
+    <div class="item">
+      <div class="glyph">饭</div>
+      <div class="mid"><div class="m">星巴克</div><div class="meta">吃饭 · 09:32</div></div>
+      <div class="amt">−32.00</div>
+    </div>
+    <div class="item">
+      <div class="glyph">行</div>
+      <div class="mid"><div class="m">郑州地铁</div><div class="meta">交通 · 08:15</div></div>
+      <div class="amt">−6.00</div>
+    </div>
+    <div class="item">
+      <div class="glyph">购</div>
+      <div class="mid"><div class="m">京东商城</div><div class="meta">购物 · 昨天 20:41</div></div>
+      <div class="amt">−199.00</div>
+    </div>
+    <div class="item">
+      <div class="glyph">其</div>
+      <div class="mid"><div class="m">张伟</div><div class="meta">资金往来 · 昨天 18:02 · 不计入</div></div>
+      <div class="amt muted">500.00</div>
+    </div>
+  </div>
+  <div class="nav">
+    <div class="tab on">账目<div class="dot"></div></div>
+    <div class="tab">统计<div class="dot hide"></div></div>
+    <div class="tab">设置<div class="dot hide"></div></div>
+  </div>
+</div>
+
+<!-- ② 首页 · 深色 -->
+<div class="phone dark">
+  <div class="status"></div>
+  <div class="scroll">
+    <div class="brandline"><span class="brand">无感记账</span><span class="link">设置</span></div>
+    <div class="monthline"><span class="arrow">‹</span><span class="mlabel">2026 年 12 月</span><span class="arrow">›</span></div>
+    <div class="kicker">月度账目</div>
+    <div class="amount"><span class="cur">¥</span><span class="num">3,286.50</span></div>
+    <div class="sub">本月 46 笔 · 自动记录</div>
+
+    <div class="card dual">
+      <div class="col"><div class="k">今日支出</div><div class="v">128.00</div></div>
+      <div class="sep"></div>
+      <div class="col"><div class="k">本月笔数</div><div class="v">46 笔</div></div>
+    </div>
+
+    <div class="secline"><span class="kicker">最近记录</span><span class="chip">3 分钟前记下</span></div>
+    <hr>
+
+    <div class="day">12 月 14 日 · 周日</div>
+    <div class="item">
+      <div class="glyph">饭</div>
+      <div class="mid"><div class="m">星巴克</div><div class="meta">吃饭 · 09:32</div></div>
+      <div class="amt">−32.00</div>
+    </div>
+    <div class="item">
+      <div class="glyph">行</div>
+      <div class="mid"><div class="m">郑州地铁</div><div class="meta">交通 · 08:15</div></div>
+      <div class="amt">−6.00</div>
+    </div>
+    <div class="item">
+      <div class="glyph">购</div>
+      <div class="mid"><div class="m">京东商城</div><div class="meta">购物 · 昨天 20:41</div></div>
+      <div class="amt">−199.00</div>
+    </div>
+    <div class="item">
+      <div class="glyph">其</div>
+      <div class="mid"><div class="m">张伟</div><div class="meta">资金往来 · 昨天 18:02 · 不计入</div></div>
+      <div class="amt muted">500.00</div>
+    </div>
+  </div>
+  <div class="nav">
+    <div class="tab on">账目<div class="dot"></div></div>
+    <div class="tab">统计<div class="dot hide"></div></div>
+    <div class="tab">设置<div class="dot hide"></div></div>
+  </div>
+</div>
+
+<!-- ③ 统计 -->
+<div class="phone light">
+  <div class="status"></div>
+  <div class="scroll">
+    <div class="brandline"><span class="link">‹ 账目</span><span class="brand">统计</span></div>
+    <div class="monthline"><span class="arrow">‹</span><span class="mlabel">2026 年 12 月</span><span class="arrow">›</span></div>
+    <div class="kicker">支出统计</div>
+    <div class="amount"><span class="cur">¥</span><span class="num" style="font-size:30px;letter-spacing:-1.2px">3,286.50</span></div>
+    <div class="sub">46 笔 · 日均 106.02</div>
+
+    <div class="card" style="margin-top:22px;padding:16px 16px 12px">
+      <div class="kicker">每日支出</div>
+      <div class="chart">
+        <div class="bar" style="height:22%"></div><div class="bar" style="height:41%"></div>
+        <div class="bar" style="height:12%"></div><div class="bar" style="height:63%"></div>
+        <div class="bar" style="height:35%"></div><div class="bar gold" style="height:100%"></div>
+        <div class="bar" style="height:28%"></div><div class="bar" style="height:47%"></div>
+        <div class="bar" style="height:18%"></div><div class="bar" style="height:72%"></div>
+        <div class="bar" style="height:9%"></div><div class="bar" style="height:55%"></div>
+        <div class="bar" style="height:31%"></div><div class="bar" style="height:44%"></div>
+      </div>
+      <div class="axis"><span>1</span><span>5</span><span>10</span><span>14</span></div>
+    </div>
+
+    <div class="card" style="margin-top:12px;padding:16px 16px 6px">
+      <div class="kicker">花在哪类</div>
+      <div class="catrow">
+        <div class="catline"><div class="catname">吃饭</div><div class="catamt">1,204.50</div><div class="catpct">36.7%</div></div>
+        <div class="track"><div class="fill gold" style="width:100%"></div></div>
+      </div>
+      <div class="catrow">
+        <div class="catline"><div class="catname">购物</div><div class="catamt">798.00</div><div class="catpct">24.3%</div></div>
+        <div class="track"><div class="fill" style="width:66%"></div></div>
+      </div>
+      <div class="catrow">
+        <div class="catline"><div class="catname">交通</div><div class="catamt">412.00</div><div class="catpct">12.5%</div></div>
+        <div class="track"><div class="fill" style="width:34%"></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="nav">
+    <div class="tab">账目<div class="dot hide"></div></div>
+    <div class="tab on">统计<div class="dot"></div></div>
+    <div class="tab">设置<div class="dot hide"></div></div>
+  </div>
+</div>
+
+<!-- ④ 详情 -->
+<div class="phone light">
+  <div class="status"></div>
+  <div class="scroll">
+    <div class="brandline"><span class="link">‹ 账目</span><span class="brand">记录详情</span></div>
+    <div class="amount" style="margin-top:34px"><span class="cur">¥</span><span class="num" style="font-size:32px;letter-spacing:-1.3px">199.00</span></div>
+    <div style="font-size:15px;color:#6B6F76;margin-top:10px">京东商城</div>
+    <hr style="margin-top:26px">
+    <div class="rows">
+      <div class="hl"><div class="lab">交易时间</div><div class="val">2026-12-14 20:41:32</div></div><hr>
+      <div class="hl"><div class="lab">消费分类</div><div class="val">购物 · 非必需</div></div><hr>
+      <div class="hl"><div class="lab">记录来源</div><div class="val">微信 · 付款通知</div></div><hr>
+      <div class="hl"><div class="lab">记录状态</div><div class="val">已保存，计入支出</div></div><hr>
+      <div class="hl"><div class="lab">数据位置</div><div class="val">本机 · 商户名已加密</div></div><hr>
+    </div>
+    <div class="note">这笔是从「微信」的付款通知里读出来的，通知到达的那一刻自动记下，不需要你打开这个 App。<br>商户名和备注用系统密钥库加密后存在这台手机上，没有上传到任何服务器。</div>
+    <div class="ghostbtn">改分类 / 写备注 / 是否计入支出</div>
+  </div>
+</div>
+
+</body>
+</html>
+
+
+
+
+
