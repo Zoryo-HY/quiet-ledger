@@ -22,6 +22,20 @@ if ($Code -gt 0) {
     $vcode = $Code
 }
 
+# 版本号只能往上走，绝不能回调。
+# 踩过的坑：v1.9.1 是手工抬到 19011 发的，下一版按公式推出来是 19002——发出去手机上装不上，
+# 系统当成降级直接拒绝。所以这里记一份已发出的最大号，推算值不够就自动往上顶一位。
+$codeFile = Join-Path (Split-Path -Parent $proj) "dist\version-code.txt"
+$lastCode = 0
+if (Test-Path -LiteralPath $codeFile) {
+    $raw = Get-Content -LiteralPath $codeFile -Raw -ErrorAction SilentlyContinue
+    if ($raw) { [int]::TryParse($raw.Trim(), [ref]$lastCode) | Out-Null }
+}
+if ($lastCode -ge $vcode -and $Code -le 0) {
+    Write-Host ("    versionCode 自动上顶：" + $vcode + " -> " + ($lastCode + 1) + "（上次发出的是 " + $lastCode + "）")
+    $vcode = $lastCode + 1
+}
+
 if (-not $env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT = "$root\sdk" }
 if (-not $env:JAVA_HOME) {
     $jdkDir = Get-ChildItem "$root\jdk" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -98,3 +112,7 @@ if ($badging -notmatch "versionName='$ver'") { throw "versionName not baked into
 if ($badging -notmatch "versionCode='$vcode'") { throw "versionCode not baked into apk (expected $vcode)" }
 Write-Host "verified: versionName=$ver versionCode=$vcode"
 Write-Host "DONE -> $proj\QuietLedger-v$ver.apk"
+
+# 打包成功才记下这个号，失败不写——免得把一个没发出去的号当成基线，把后面全顶高。
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $codeFile) | Out-Null
+Set-Content -LiteralPath $codeFile -Value $vcode -Encoding utf8 -NoNewline
