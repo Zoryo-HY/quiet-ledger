@@ -196,6 +196,25 @@ def main():
     row = old.execute("SELECT merchant_src, category_src FROM txn WHERE sig='SIG-C'").fetchone()
     check("新写入的行来源默认 (0,0)", (0, 0), row)
 
+    # ---- 6. 固定支出表（v11 起）：键必须是明文 ----
+    # 踩过的坑：第一版拿 txn.merchant 的密文当唯一键，而商户名是逐条加密的，
+    # 同一个「房租」三个月三条密文全不一样，于是永远凑不够连续三个月。
+    # 这里把「mkey 存在、索引建在 mkey 上、扫描前先解密」三条钉死，防止回退。
+    print("\n=== 固定支出表的键 ===")
+    check("fixed 表有明文列 mkey", True, "mkey TEXT NOT NULL" in src)
+    check("唯一索引建在 mkey 上而不是密文上", True,
+          re.search(r"idx_fixed_key\s+ON\s+fixed\(mkey,\s*cents\)", src) is not None)
+    check("scanFixed 分组前先解密商户名", True,
+          re.search(r"String m = Crypto\.decrypt\(c\.getString\(0\)\)", src) is not None)
+    check("展示前也解密（只落密文）", True,
+          re.search(r"new Fixed\(c\.getLong\(0\), Crypto\.decrypt\(c\.getString\(1\)\)", src) is not None)
+    check("v11 的旧表在升级时被丢弃重建", True,
+          re.search(r"DROP TABLE IF EXISTS fixed", src) is not None)
+    check("清空所有记录时一并清 fixed", True,
+          re.search(r'public void clearAll\(\).*?db\.delete\("fixed"', src, re.S) is not None)
+    check("恢复备份时一并清 fixed", True,
+          re.search(r'public void replaceAll.*?db\.delete\("fixed"', src, re.S) is not None)
+
     print("\n" + ("ALL PASS" if fail == 0 else "%d FAILED" % fail))
     return 1 if fail else 0
 

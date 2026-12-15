@@ -3,12 +3,15 @@ package com.zoryo.quietledger;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -22,6 +25,7 @@ public class CategoryActivity extends BaseActivity {
     private TextView deltaBig, deltaUnit, coverageText;
     private DayChart chart;
     private LinearLayout catList, merchantList, habitCard, weekdayBox, periodBox, smallCard, smallList;
+    private LinearLayout fixedCard, fixedList;
     private int monthOffset;
     private long from, to;
 
@@ -47,6 +51,8 @@ public class CategoryActivity extends BaseActivity {
         periodBox = findViewById(R.id.periodBox);
         smallCard = findViewById(R.id.smallCard);
         smallList = findViewById(R.id.smallList);
+        fixedCard = findViewById(R.id.fixedCard);
+        fixedList = findViewById(R.id.fixedList);
 
         findViewById(R.id.back).setOnClickListener(v -> finish());
         findViewById(R.id.tabLedger).setOnClickListener(v -> finish());
@@ -145,10 +151,16 @@ public class CategoryActivity extends BaseActivity {
         long avg = sum / Math.max(1, elapsed);
         subtitle.setText(count + " 笔 · 日均 " + MainActivity.money(avg));
 
+        // 分类行不是每个都配一句环比。上月整月没账时，五个分类全会写成「比上月多」，
+        // 等于把「从 0 到有」当成增长，读起来像五条一样的噪音。
+        // 只挑变化最明显的两条说，其余只留金额和占比。
+        java.util.Set<String> notable = notableDeltas(prevSum, deltas);
         for (int i = 0; i < stats.size(); i++) {
-            addCatRow(stats.get(i), posSum, i == 0, deltaOf(deltas, stats.get(i).category));
+            String cat = stats.get(i).category;
+            addCatRow(stats.get(i), posSum, i == 0, notable.contains(cat) ? deltaOf(deltas, cat) : null);
         }
 
+        showFixed(db);
         showHabit(db);
         showSmall(db);
 
@@ -159,11 +171,175 @@ public class CategoryActivity extends BaseActivity {
         if (tops.isEmpty()) addHint(merchantList, "还没有可排的商户。");
     }
 
+    /**
+     * 固定支出卡片。
+     *
+     * <p>它是「换个角度看同一批账」，不是另一个总额。卡片上写的是「这些钱是每月固定要花的」，
+     * 上面的总支出和分类排行照旧把它们算在里面。所以识别错了也不会让任何数字出错，
+     * 最坏情况是某一项归错了栏，点一下就能改回来。
+     *
+     * <p>三种状态：待确认（列出来问一句）、已确认（计入合计）、已排除（以后不再问）。
+     * 排除是永久的——同一个商户同一个金额不会再冒出来烦人。
+     */
+    private void showFixed(Ledger db) {
+        fixedList.removeAllViews();
+
+        // 第一次进分析页、账本刚建立时先算一遍。有结论之后就不再自动重扫，
+        // 免得每次翻页都在后台扫全表；数据变了走卡片右下角的「重新识别」
+        if (!db.hasFixed() && db.total() > 0) db.scanFixed();
+
+        List<Ledger.Fixed> done = db.confirmedFixed();
+        List<Ledger.Fixed> todo = db.pendingFixed();
+        android.util.Log.i("QLFixed", "showFixed: hasFixed=" + db.hasFixed()
+                + " done=" + done.size() + " todo=" + todo.size() + " total=" + db.total());
+        if (done.isEmpty() && todo.isEmpty()) {
+            fixedCard.setVisibility(View.GONE);
+            return;
+        }
+        fixedCard.setVisibility(View.VISIBLE);
+
+        if (!done.isEmpty()) {
+            fixedList.addView(fixedHead("每月固定 ¥" + MainActivity.money(db.sumConfirmedFixed())));
+            for (Ledger.Fixed f : done) fixedList.addView(fixedRow(db, f));
+        }
+        if (!todo.isEmpty()) {
+            long sum = 0;
+            for (Ledger.Fixed f : todo) sum += f.cents;
+            fixedList.addView(fixedHead("还有 " + todo.size() + " 项待确认 · 合计 ¥"
+                    + MainActivity.money(sum)));
+            for (Ledger.Fixed f : todo) fixedList.addView(fixedRow(db, f));
+        }
+        fixedList.addView(fixedFoot(db));
+    }
+
+    private View fixedHead(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(12);
+        t.setTextColor(getColor(R.color.ink3));
+        t.setPadding(0, dp(5), 0, dp(3));
+        return t;
+    }
+
+    private View fixedRow(final Ledger db, final Ledger.Fixed f) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        row.addView(left, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView name = new TextView(this);
+        name.setText(f.merchant);
+        name.setTextSize(14);
+        name.setTextColor(getColor(R.color.ink));
+        left.addView(name);
+
+        StringBuilder sb = new StringBuilder();
+        if (f.category != null && !f.category.isEmpty()) sb.append(f.category).append(" · ");
+        sb.append("连续 ").append(f.months).append(" 个月 · ¥").append(MainActivity.money(f.cents));
+        TextView meta = new TextView(this);
+        meta.setText(sb.toString());
+        meta.setTextSize(11);
+        meta.setTextColor(getColor(R.color.ink3));
+        meta.setPadding(0, dp(2), 0, 0);
+        left.addView(meta);
+
+        if (f.state == Ledger.FIXED_PENDING) {
+            row.addView(pill("确认", v -> {
+                db.setFixedState(f.id, Ledger.FIXED_CONFIRMED);
+                Toast.makeText(this, "已计入固定支出，总额不变", Toast.LENGTH_SHORT).show();
+                refresh();
+            }));
+            row.addView(pill("不是", v -> {
+                db.setFixedState(f.id, Ledger.FIXED_REJECTED);
+                Toast.makeText(this, "已排除，以后不再问", Toast.LENGTH_SHORT).show();
+                refresh();
+            }));
+        } else if (f.state == Ledger.FIXED_CONFIRMED) {
+            // 认错了能改回来。人总会手滑，不给退路的确认算不上确认
+            row.addView(pill("撤回", v -> {
+                db.setFixedState(f.id, Ledger.FIXED_PENDING);
+                Toast.makeText(this, "已撤回，重新放回待确认", Toast.LENGTH_SHORT).show();
+                refresh();
+            }));
+        }
+        return row;
+    }
+
+    private View fixedFoot(final Ledger db) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(6), 0, dp(2));
+
+        TextView note = new TextView(this);
+        note.setText("只是分类视角，总额不变");
+        note.setTextSize(10);
+        note.setTextColor(getColor(R.color.ink3));
+        row.addView(note, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView again = new TextView(this);
+        again.setText("重新识别");
+        again.setTextSize(11);
+        again.setTextColor(getColor(R.color.gold));
+        again.setPadding(dp(8), dp(4), 0, dp(4));
+        again.setOnClickListener(v -> {
+            int n = db.scanFixed();
+            Toast.makeText(this, n > 0 ? "找到 " + n + " 项新的" : "没有新的候选",
+                    Toast.LENGTH_SHORT).show();
+            refresh();
+        });
+        row.addView(again);
+        return row;
+    }
+
+    private TextView pill(String text, View.OnClickListener l) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(12);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(11), dp(5), dp(11), dp(5));
+        t.setTextColor(getColor(R.color.ink));
+        t.setBackgroundResource(R.drawable.ql_pill);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(6);
+        t.setLayoutParams(lp);
+        t.setOnClickListener(l);
+        return t;
+    }
+
     private static Ledger.Delta deltaOf(List<Ledger.Delta> list, String category) {
         for (Ledger.Delta d : list) {
             if (d.category.equals(category)) return d;
         }
         return null;
+    }
+
+    /**
+     * 哪些分类配得上一句环比说明。
+     *
+     * <p>两个门槛都是必要的：上月整月没账的时候（prevSum &lt;= 0）一句都不给，
+     * 因为「从 0 到有」不是增长，只是刚开始用；有上月数据时，也要变化够大才算数，
+     * 一块钱的波动不值得占一行。
+     */
+    private static java.util.Set<String> notableDeltas(long prevSum, List<Ledger.Delta> deltas) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (prevSum <= 0) return out;
+        List<Ledger.Delta> tmp = new java.util.ArrayList<>(deltas);
+        Collections.sort(tmp, (a, b) -> Long.compare(Math.abs(b.diff()), Math.abs(a.diff())));
+        for (Ledger.Delta d : tmp) {
+            if (out.size() >= 2) break;
+            // 变化至少 20 块，或者相当于这个分类本月金额的四分之一，才值得说一句
+            long bar = Math.max(2000, Math.abs(d.cur) / 4);
+            if (Math.abs(d.diff()) >= bar) out.add(d.category);
+        }
+        return out;
     }
 
     /**
@@ -381,8 +557,17 @@ public class CategoryActivity extends BaseActivity {
         pctv.setText(pct(mag, sum));
 
         if (delta != null && delta.diff() != 0) {
-            String what = delta.diff() > 0 ? "比上月多" : "比上月少";
-            deltaView.setText(what + " ¥" + MainActivity.money(Math.abs(delta.diff())));
+            String text;
+            if (delta.prev <= 0) {
+                // 上月这个分类一分钱都没有。写「比上月多」是在把「从无到有」当增长，
+                // 五个分类齐刷刷这么写，看着像系统在夸你多花了钱
+                text = "上月没有";
+            } else if (delta.diff() > 0) {
+                text = "比上月多 ¥" + MainActivity.money(delta.diff());
+            } else {
+                text = "比上月少 ¥" + MainActivity.money(-delta.diff());
+            }
+            deltaView.setText(text);
             deltaView.setVisibility(View.VISIBLE);
         } else {
             deltaView.setVisibility(View.GONE);

@@ -39,6 +39,13 @@
 - 分类和商户名是两个独立字段，各有各的来源记录（`merchant_src` / `category_src`），
   改了你写的那一个，不会连带冻结另一个
 
+**固定支出**（v1.9.0 起）
+
+- 房租、话费、会员这类每月准时来的钱，单独一栏看，不再和一杯咖啡混在同一个总额里
+- 识别四条同时成立：同商户、同金额、至少跨 3 个自然月、首末两笔 ≤150 天；「吃饭」整类不参与
+- 只认不动的账：`txn` 一个字节不改，固定 + 日常恒等于原总额，认错了也亏不了一个数
+- 三种状态：待确认 / 已确认 / 已排除。已确认的能撤回，排除的重新识别也不会再冒出来
+
 **去重三级**
 
 - L1 订单号相同 → 认定同一笔，只补一条来源记录；同时把账单里的商户名/分类补回去
@@ -78,7 +85,7 @@
 
 ## 装到手机上
 
-安装包在 `app/QuietLedger-v1.8.5.apk`，约 174 KB。也可以直接从 [Releases](https://github.com/Zoryo-HY/quiet-ledger/releases/latest) 下载最新版。
+安装包在 `app/QuietLedger-v1.9.0.apk`，约 182 KB。也可以直接从 [Releases](https://github.com/Zoryo-HY/quiet-ledger/releases/latest) 下载最新版。
 
 1. 传到手机，点开安装，按提示允许「安装未知来源应用」
 2. 打开 App，点首页顶部的提示条，把「无感记账」的通知使用权打开
@@ -114,8 +121,10 @@ app/
 ├─ build.ps1                  一条命令打包：aapt2 → javac → d8 → apksigner
 ├─ tools/merge_dex.py         把 dex 合进 apk
 ├─ tools/                     桌面自测（不连手机）
-│  ├─ TestImport.java         账单解析 98 项断言
-│  ├─ TestNotify.java         通知解析 77 项断言
+│  ├─ TestImport.java         账单解析 100 项断言
+│  ├─ TestNotify.java         通知解析 91 项断言
+│  ├─ migrate_test.py         库升级 20 项断言（含 fixed 表的键必须是明文）
+│  ├─ backup_test.py          备份字段契约 12 项断言
 │  ├─ fixtures/notify.txt     23 条通知样本
 │  ├─ stub/…/Ledger.java      SQLite 桩，让纯 Java 部分能在 PC 上编译
 │  └─ sample-*.csv            微信、支付宝样本账单

@@ -140,17 +140,22 @@ public class MainActivity extends BaseActivity {
         long last = db.lastCapturedTs();
         if (!on) {
             statusChip.setText("未授权");
-        } else if (last <= 0) {
-            statusChip.setText("等第一笔");
-        } else {
+        } else if (last > 0) {
             statusChip.setText(ago(last) + "记下");
+        } else if (db.total() > 0) {
+            // 账是导入或手记来的，一条通知都没收到过。
+            // 这里以前写「等第一笔」，但账面上明明已经有 15 笔，等于在说谎
+            statusChip.setText("还没自动记过");
+        } else {
+            statusChip.setText("等第一笔");
         }
 
         String label = Range.label(monthOffset);
         if (count == 0) {
             subtitle.setText(label + "还没有记录");
         } else {
-            subtitle.setText(label + " " + count + " 笔 · 自动记录");
+            // 只在真的自动记过账时才敢这么写。全是导入或手记的账，写「自动记录」是在冒认
+            subtitle.setText(label + " " + count + " 笔" + (db.lastCapturedTs() > 0 ? " · 自动记录" : ""));
         }
 
         showCompare(db, sum, count);

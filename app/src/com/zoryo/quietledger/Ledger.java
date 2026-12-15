@@ -11,8 +11,10 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -22,7 +24,7 @@ import java.util.Set;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 10;
+    private static final int DB_VER = 12;
     /**
      * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
      * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
@@ -97,6 +99,7 @@ public class Ledger extends SQLiteOpenHelper {
         createProbe(db);
         createSources(db);
         createRecon(db);
+        createFixed(db);
     }
 
     @Override
@@ -155,6 +158,18 @@ public class Ledger extends SQLiteOpenHelper {
             // 0 自动解析、1 账单回填、2 用户手改（2 永不被覆盖）。
             db.execSQL("ALTER TABLE txn ADD COLUMN category_src INTEGER NOT NULL DEFAULT 0");
         }
+        if (oldVersion < 11) {
+            // 固定支出候选。纯新增一张表，txn 一个字节都不动
+            createFixed(db);
+        }
+        if (oldVersion >= 11 && oldVersion < 12) {
+            // 11 版的 fixed 直接拿密文商户名当唯一键。txn 的商户名是逐条加密的，
+            // 同一个「房租」每次密文都不一样，于是三个月被拆成三条互不相干的行，
+            // 永远凑不够「连续三个月」。12 版加一列明文 mkey 专供分组和唯一索引，
+            // merchant 仍然只存密文。fixed 是纯派生数据，重建不影响任何账目。
+            db.execSQL("DROP TABLE IF EXISTS fixed");
+            createFixed(db);
+        }
     }
 
     /**
@@ -176,6 +191,219 @@ public class Ledger extends SQLiteOpenHelper {
                 "unmatched INTEGER NOT NULL DEFAULT 0," +
                 "batch_id INTEGER)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_recon ON recon(source, period_end)");
+    }
+
+    /**
+     * 固定支出候选。**只存识别结果，txn 一个字节都不动**。
+     *
+     * <p>房租、物业费、话费、视频会员这些每个月准时来的钱，和一杯咖啡混在同一个总额里，
+     * 看不出结构。这张表给它们单独一个身份，但说到底只是「换个角度看同一批账」：
+     * 总支出、分类占比、月度对比的算法一行都没改，误判也不会让任何数字出错，
+     * 最坏情况是某一项被归错了栏，用户点一下就能改回来。
+     */
+    private void createFixed(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS fixed (" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                // mkey：明文的商户名，只用来分组和唯一索引。txn.merchant 是逐条加密的，
+                // 同一商户每次密文都不同，拿密文当键等于永远认不出重复项。
+                "mkey TEXT NOT NULL," +
+                // merchant：密文，和 txn 表一样只落密文，界面显示时才解
+                "merchant TEXT NOT NULL," +
+                "category TEXT," +
+                "cents INTEGER NOT NULL," +
+                "first_ts INTEGER NOT NULL," +
+                "last_ts INTEGER NOT NULL," +
+                "months INTEGER NOT NULL," +
+                "hits INTEGER NOT NULL," +
+                "state INTEGER NOT NULL DEFAULT 0)");
+        // 同一商户、同一金额只算一项。换了套餐涨价，会形成新的一项，而不是覆盖旧的
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_fixed_key ON fixed(mkey, cents)");
+    }
+
+    /** 候选状态：等用户表态 / 用户确认 / 用户排除 */
+    public static final int FIXED_PENDING = 0;
+    public static final int FIXED_CONFIRMED = 1;
+    public static final int FIXED_REJECTED = 2;
+
+    /** 天生随机的分类，凑够三个月纯属巧合，不参与识别 */
+    private static final String FIXED_SKIP = "吃饭";
+
+    /** 一项固定支出 */
+    public static final class Fixed {
+        public final long id;
+        public final String merchant;
+        public final String category;
+        public final long cents;
+        public final long lastTs;
+        public final int months;
+        public final int state;
+
+        Fixed(long id, String merchant, String category, long cents,
+              long lastTs, int months, int state) {
+            this.id = id;
+            this.merchant = merchant;
+            this.category = category;
+            this.cents = cents;
+            this.lastTs = lastTs;
+            this.months = months;
+            this.state = state;
+        }
+    }
+
+    /** 扫描用的中间结果 */
+    private static final class Acc {
+        final String merchant;
+        final long cents;
+        String category;
+        final java.util.TreeSet<String> months = new java.util.TreeSet<>();
+        long first;
+        long last;
+        int hits;
+
+        Acc(String merchant, long cents, String category) {
+            this.merchant = merchant;
+            this.cents = cents;
+            this.category = category;
+        }
+
+        void add(long ts) {
+            if (hits == 0) first = ts;
+            last = ts;
+            hits++;
+            Calendar cal = Calendar.getInstance();
+            cal.setTimeInMillis(ts);
+            months.add(String.format(Locale.CHINA, "%04d-%02d",
+                    cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1));
+        }
+    }
+
+    /**
+     * 扫一遍历史，重算固定支出候选，返回新增了几项。
+     *
+     * <p>规则刻意保守，四条同时成立才算候选：同一商户、同一金额、出现在至少 3 个不同的
+     * 自然月、首末两笔相隔不超过 150 天。
+     *
+     * <p>宁可漏认。「吃饭」直接不参与——外卖和咖啡跨三个月重复同一个金额太正常了。
+     * 多认一项，用户得手动排除一次；漏认一项，它只是暂时留在日常消费里，账面没有任何损失。
+     *
+     * <p>用户已经确认或排除的项不删，那是他的决定，下次扫描不会又冒出来。
+     */
+    public int scanFixed() {
+        SQLiteDatabase db = getWritableDatabase();
+        Map<String, Acc> map = new LinkedHashMap<>();
+        Cursor c = db.rawQuery(
+                "SELECT merchant, cents, category, ts FROM txn " +
+                        "WHERE in_expense=1 AND kind<>2 AND merchant IS NOT NULL AND merchant<>'' " +
+                        "AND ts>0 ORDER BY ts", null);
+        try {
+            while (c.moveToNext()) {
+                // 解密后才是真正的商户名。不这么做，「房租」三个月的三条密文互不相等，
+                // 会被当成三个只出现过一次的商户，候选永远是零
+                String m = Crypto.decrypt(c.getString(0));
+                if (m == null) continue;
+                m = m.trim();
+                if (m.isEmpty()) continue;
+                long cents = c.getLong(1);
+                String cat = c.getString(2);
+                long ts = c.getLong(3);
+                String key = m + "\u0001" + cents;
+                Acc a = map.get(key);
+                if (a == null) {
+                    a = new Acc(m, cents, cat);
+                    map.put(key, a);
+                } else if (cat != null) {
+                    // 同一商户可能被改过分类，以最新一笔为准（按 ts 升序扫）
+                    a.category = cat;
+                }
+                a.add(ts);
+            }
+        } finally {
+            c.close();
+        }
+
+        int n = 0;
+        db.beginTransaction();
+        try {
+            db.delete("fixed", "state=?", new String[]{String.valueOf(FIXED_PENDING)});
+            for (Acc a : map.values()) {
+                if (a.months.size() < 3) continue;
+                if (a.last - a.first > 150L * 86_400_000L) continue;
+                if (FIXED_SKIP.equals(a.category)) continue;
+                ContentValues v = new ContentValues();
+                v.put("mkey", a.merchant);
+                v.put("merchant", Crypto.encrypt(a.merchant));
+                v.put("category", a.category);
+                v.put("cents", a.cents);
+                v.put("first_ts", a.first);
+                v.put("last_ts", a.last);
+                v.put("months", a.months.size());
+                v.put("hits", a.hits);
+                v.put("state", FIXED_PENDING);
+                if (db.insertWithOnConflict("fixed", null, v, SQLiteDatabase.CONFLICT_IGNORE) > 0) n++;
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return n;
+    }
+
+    /** 待确认的候选，金额大的在前 */
+    public List<Fixed> pendingFixed() {
+        return fixedQuery(FIXED_PENDING);
+    }
+
+    /** 用户确认过的固定支出，金额大的在前 */
+    public List<Fixed> confirmedFixed() {
+        return fixedQuery(FIXED_CONFIRMED);
+    }
+
+    private List<Fixed> fixedQuery(int state) {
+        List<Fixed> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT _id, merchant, category, cents, last_ts, months, state FROM fixed " +
+                        "WHERE state=? ORDER BY cents DESC", new String[]{String.valueOf(state)});
+        try {
+            while (c.moveToNext()) {
+                out.add(new Fixed(c.getLong(0), Crypto.decrypt(c.getString(1)), c.getString(2),
+                        c.getLong(3), c.getLong(4), c.getInt(5), c.getInt(6)));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** 已确认的固定支出合计。只是「其中的多少」，不是另一个总额 */
+    public long sumConfirmedFixed() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT IFNULL(SUM(cents),0) FROM fixed WHERE state=?",
+                new String[]{String.valueOf(FIXED_CONFIRMED)});
+        long n = 0;
+        try {
+            if (c.moveToFirst()) n = c.getLong(0);
+        } finally {
+            c.close();
+        }
+        return n;
+    }
+
+    public void setFixedState(long id, int state) {
+        ContentValues v = new ContentValues();
+        v.put("state", state);
+        getWritableDatabase().update("fixed", v, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    /** 识别过没有。只要有记录（不管什么状态）就算识别过，不再自动重扫 */
+    public boolean hasFixed() {
+        Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM fixed", null);
+        boolean n = false;
+        try {
+            if (c.moveToFirst()) n = c.getInt(0) > 0;
+        } finally {
+            c.close();
+        }
+        return n;
     }
 
     /** 一次核对的结论 */
@@ -1324,6 +1552,8 @@ public class Ledger extends SQLiteOpenHelper {
         db.delete("txn", null, null);
         db.delete("learn", null, null);
         db.delete("probe", null, null);
+        // 账都清空了，识别结果必须跟着清。留着会让分析页挂一张「还没账就先说有固定支出」的卡
+        db.delete("fixed", null, null);
     }
 
     // ---- 备份与恢复用 ----
@@ -1398,6 +1628,8 @@ public class Ledger extends SQLiteOpenHelper {
             db.delete("txn", null, null);
             db.delete("learn", null, null);
             db.delete("transaction_sources", null, null);
+            // 恢复的是一整套新账，旧的识别结果对不上新账，一并清掉，进分析页会重扫
+            db.delete("fixed", null, null);
             // 退款行记着它退的是哪一笔，而恢复出来的 _id 会重排。所以分两遍：
             // 先把消费/往来插进去并记下「旧 id → 新 id」，再把退款插进去时把 refund_of 翻译过去。
             // 不这么做的话，退款会挂到一条根本不存在的账上（或者更糟，挂到别人账上）。

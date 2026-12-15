@@ -228,6 +228,37 @@
                     android:layout_marginTop="8dp" />
             </LinearLayout>
 
+            <!-- 固定支出：房租话费这些每月准时来的钱，从日常消费里分出来看。
+                 只是换个角度，总支出和分类占比的算法一点没变 -->
+            <LinearLayout
+                android:id="@+id/fixedCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/ql_card"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="10dp"
+                android:layout_marginTop="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="固定支出"
+                    android:textColor="@color/ink3"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.16" />
+
+                <LinearLayout
+                    android:id="@+id/fixedList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginTop="8dp" />
+            </LinearLayout>
+
             <!-- 每日趋势：第一屏放「为什么变」和「花在哪」，趋势往下挪一格 -->
             <LinearLayout
                 android:layout_width="match_parent"

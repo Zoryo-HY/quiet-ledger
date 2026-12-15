@@ -522,13 +522,28 @@ public class SettingsActivity extends BaseActivity {
         put(db, now - 28 * h, 3600, "微信", "校园超市");
         put(db, now - 30 * h, 12900, "支付宝", "淘宝");
         put(db, now - 34 * h, 7900, "微信", "京东");
-        put(db, now - 50 * h, 5000, "微信", "中国移动");
-        put(db, now - 53 * h, 2500, "支付宝", "爱奇艺会员");
         put(db, now - 60 * h, 4500, "支付宝", "奥斯卡影城");
         put(db, now - 76 * h, 3850, "微信", "张仲景大药房");
         put(db, now - 100 * h, 6800, "支付宝", "当当图书");
         put(db, now - 120 * h, 16800, "微信", "海底捞");
-        put(db, now - 200 * h, 120000, "银行", "房租");
+
+        // 每月准时来的三笔：房租、话费、视频会员。
+        // 同一个商户、同一个金额、跨三个自然月——正好是「固定支出」识别的样本。
+        // 日期取当月 3 号，今天还没到 3 号的话就落在今天，不会插到未来去
+        int day = Math.min(3, Calendar.getInstance().get(Calendar.DAY_OF_MONTH));
+        for (int back = 0; back < 3; back++) {
+            Calendar c = Calendar.getInstance();
+            c.add(Calendar.MONTH, -back);
+            c.set(Calendar.DAY_OF_MONTH, day);
+            c.set(Calendar.HOUR_OF_DAY, 9);
+            c.set(Calendar.MINUTE, 30);
+            c.set(Calendar.SECOND, 0);
+            c.set(Calendar.MILLISECOND, 0);
+            long t = c.getTimeInMillis();
+            put(db, t, 120000, "银行", "房租");
+            put(db, t + h, 5800, "微信", "中国移动");
+            put(db, t + 2 * h, 2500, "支付宝", "爱奇艺会员");
+        }
     }
 
     private void put(Ledger db, long ts, int cents, String channel, String merchant) {
