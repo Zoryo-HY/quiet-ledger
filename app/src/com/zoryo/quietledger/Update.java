@@ -195,7 +195,33 @@ public final class Update {
  */
 public static void downloadAndInstall(final Activity act, final String tag, final String officialUrl) {
     final java.util.List<String> urls = sources(tag, officialUrl);
-    tryAt(act, urls, 0);
+    cleanupOld(act);
+    tryAt(act, urls, 0, new java.util.ArrayList<String>());
+}
+
+/**
+ * 清掉一小时前留下的安装包。
+ *
+ * <p>以前所有下载都写进同一个文件名，DownloadManager 遇到「目标文件已存在」会直接返回
+ * ERROR_FILE_ALREADY_EXISTS（1001），于是第二次更新一定失败——第一次从应用内更新成功之后，
+ * 这条路就永久堵死了。现在文件名带时间戳，不会再撞，但会堆垃圾，所以顺手清。
+ */
+private static void cleanupOld(Context c) {
+    try {
+        java.io.File dir = c.getExternalFilesDir(null);
+        if (dir == null) return;
+        java.io.File[] fs = dir.listFiles();
+        if (fs == null) return;
+        long now = System.currentTimeMillis();
+        for (java.io.File f : fs) {
+            String n = f.getName();
+            if (n.startsWith("quietledger-update-") && n.endsWith(".apk")
+                    && now - f.lastModified() > 3600_000L) {
+                f.delete();
+            }
+        }
+    } catch (Exception ignored) {
+    }
 }
 
 /** 备用下载地址，按「国内可用的可能性」排序 */
@@ -212,9 +238,15 @@ static java.util.List<String> sources(String tag, String official) {
     return out;
 }
 
-private static void tryAt(final Activity act, final java.util.List<String> urls, final int idx) {
+private static void tryAt(final Activity act, final java.util.List<String> urls, final int idx,
+                          final java.util.List<String> fails) {
     if (idx >= urls.size()) {
-        offerManual(act, "试了 " + urls.size() + " 个地址都没下成，网络可能把 GitHub 和镜像一起挡了。");
+        StringBuilder sb = new StringBuilder("试了 " + urls.size() + " 个地址都没下成。");
+        if (!fails.isEmpty()) {
+            sb.append("\n\n每个地址的结果：");
+            for (String f : fails) sb.append("\n· ").append(f);
+        }
+        offerManual(act, sb.toString());
         return;
     }
     DownloadManager dm = (DownloadManager) act.getSystemService(Context.DOWNLOAD_SERVICE);
@@ -222,12 +254,14 @@ private static void tryAt(final Activity act, final java.util.List<String> urls,
         Toast.makeText(act, "系统下载服务不可用", Toast.LENGTH_LONG).show();
         return;
     }
+    // 文件名每次都不一样：撞上同名文件时 DownloadManager 会直接判失败，不覆盖
+    final String name = "quietledger-update-" + System.currentTimeMillis() + "-" + idx + ".apk";
+    final String src = urls.get(idx);
     try {
-        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(urls.get(idx)));
+        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(src));
         req.setTitle("无感记账 更新");
         req.setMimeType("application/vnd.android.package-archive");
-        // 每个源的临时文件分开存，免得上一半的残包被当成下好的
-        req.setDestinationInExternalFilesDir(act, null, "quietledger-update-" + idx + ".apk");
+        req.setDestinationInExternalFilesDir(act, null, name);
         req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
         final long id = dm.enqueue(req);
         if (idx == 0) {
@@ -235,17 +269,23 @@ private static void tryAt(final Activity act, final java.util.List<String> urls,
         } else {
             Toast.makeText(act, "这个地址不行，换一个继续下", Toast.LENGTH_SHORT).show();
         }
-        poll(act, dm, id, 0, () -> {
+        poll(act, dm, id, name, 0, () -> {
+            fails.add(label(idx) + "：下载失败或超时");
             dm.remove(id);
-            tryAt(act, urls, idx + 1);
+            tryAt(act, urls, idx + 1, fails);
         });
     } catch (Exception e) {
-        tryAt(act, urls, idx + 1);
+        fails.add(label(idx) + "：" + e.getClass().getSimpleName());
+        tryAt(act, urls, idx + 1, fails);
     }
 }
 
+private static String label(int idx) {
+    return idx == 0 ? "jsDelivr 镜像" : (idx == 1 ? "ghfast 代理" : "GitHub 官方");
+}
+
 private static void poll(final Activity act, final DownloadManager dm, final long id,
-                         final int tries, final Runnable onFail) {
+                         final String name, final int tries, final Runnable onFail) {
     // 一百多 KB 正常几秒就完。等到 60 秒还没好，多半是连上了但不给数据，别耗着
     if (tries > 75) {
         onFail.run();
@@ -259,6 +299,15 @@ private static void poll(final Activity act, final DownloadManager dm, final lon
             if (c != null && c.moveToFirst()) {
                 int status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    java.io.File dir = act.getExternalFilesDir(null);
+                    java.io.File f = dir == null ? null : new java.io.File(dir, name);
+                    String bad = verify(act, f);
+                    if (bad != null) {
+                        if (f != null) f.delete();
+                        dm.remove(id);
+                        onFail.run();
+                        return;
+                    }
                     if (install(act, dm, id)) return;
                     onFail.run();
                     return;
@@ -272,8 +321,35 @@ private static void poll(final Activity act, final DownloadManager dm, final lon
         } finally {
             if (c != null) c.close();
         }
-        poll(act, dm, id, tries + 1, onFail);
+        poll(act, dm, id, name, tries + 1, onFail);
     }, 800);
+}
+
+/**
+ * 校验下到的文件是不是「能装上去的新版本」。返回 null 表示可以用，否则返回给人看的原因。
+ *
+ * <p>这一步以前没有，是致命的：镜像返回一个 HTML 错误页时，DownloadManager 照样算
+ * 「下载成功」，App 乐呵呵地把它交给安装器，用户看到的是「解析软件包时出现问题」。
+ * 更糟的是下到旧包时装不上（降级被拒），用户只看到「应用未安装」。
+ * 两种情况 App 都不知道，也就不会去换下一个源。
+ */
+private static String verify(Activity act, java.io.File f) {
+    if (f == null || !f.exists()) return "文件不存在";
+    if (f.length() < 10 * 1024) return "文件只有 " + f.length() + " 字节，不是完整安装包";
+    try {
+        android.content.pm.PackageInfo pi = act.getPackageManager()
+                .getPackageArchiveInfo(f.getAbsolutePath(), 0);
+        if (pi == null) return "内容不是安装包（多半是网页或错误页）";
+        if (!act.getPackageName().equals(pi.packageName)) return "包名不对：" + pi.packageName;
+        android.content.pm.PackageInfo cur = act.getPackageManager()
+                .getPackageInfo(act.getPackageName(), 0);
+        if (pi.versionCode <= cur.versionCode) {
+            return "下到的是 " + pi.versionName + "，不比当前的 " + cur.versionName + " 新";
+        }
+    } catch (Exception e) {
+        return "读不出包信息（" + e.getClass().getSimpleName() + "）";
+    }
+    return null;
 }
 
 /** 打开系统安装器。返回 false 表示这个包没法用，该换个源重下 */
