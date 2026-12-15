@@ -382,6 +382,29 @@
                     android:paddingBottom="12dp" />
 
                 <TextView
+                    android:id="@+id/btnImport"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="从微信/支付宝账单导入"
+                    android:textColor="@color/ink"
+                    android:textSize="13sp"
+                    android:paddingTop="13dp"
+                    android:paddingBottom="6dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="把装 App 之前的账补回来。导入前会先给你看要加多少、跳多少"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:paddingBottom="12dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line" />
+
+                <TextView
                     android:id="@+id/btnBackup"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

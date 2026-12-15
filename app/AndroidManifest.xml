@@ -43,6 +43,12 @@
             android:exported="false"
             android:label="记录详情" />
 
+        <activity
+            android:name=".ImportActivity"
+            android:exported="false"
+            android:label="导入账单"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".PayListener"
             android:exported="true"

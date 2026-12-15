@@ -211,12 +211,78 @@ public class Ledger extends SQLiteOpenHelper {
 
     /** 记一笔来源。txn 是事实，这里是「这份事实是从哪知道的」，一笔可以有很多条 */
     public void addSource(SQLiteDatabase db, long txnId, String source, Integer batchId, long seenAt) {
+        addSource(db, txnId, source, batchId, null, seenAt);
+    }
+
+    /** 带订单号的来源：账单导入时用它做「这一笔是不是已经在库里」的硬证据 */
+    public void addSource(SQLiteDatabase db, long txnId, String source, Integer batchId, String orderNo, long seenAt) {
         ContentValues v = new ContentValues();
         v.put("txn_id", txnId);
         v.put("source", source);
         if (batchId != null) v.put("batch_id", batchId);
+        if (orderNo != null && !orderNo.isEmpty()) v.put("order_no", orderNo);
         v.put("seen_at", seenAt);
         db.insert("transaction_sources", null, v);
+    }
+
+    /** 这个订单号以前导过吗，返回对应的 txn id，没有返回 0 */
+    public long idByOrderNo(String orderNo) {
+        if (orderNo == null || orderNo.isEmpty()) return 0;
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT txn_id FROM transaction_sources WHERE order_no=? LIMIT 1", new String[]{orderNo});
+        long id = 0;
+        try {
+            if (c.moveToFirst()) id = c.getLong(0);
+        } finally {
+            c.close();
+        }
+        return id;
+    }
+
+    /**
+     * 找一笔「金额相同、时间挨得近」的已有记录，用来判断账单里的这条是不是通知已经记过的那笔。
+     * 通知里的时间可能和账单差几十秒，所以给一个窗口，宁可多认一分，也别把同一笔钱记两遍。
+     */
+    public long idNear(int cents, long fromTs, long toTs) {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT _id FROM txn WHERE cents=? AND ts BETWEEN ? AND ? ORDER BY ABS(ts-?) LIMIT 1",
+                new String[]{String.valueOf(cents), String.valueOf(fromTs), String.valueOf(toTs),
+                        String.valueOf((fromTs + toTs) / 2)});
+        long id = 0;
+        try {
+            if (c.moveToFirst()) id = c.getLong(0);
+        } finally {
+            c.close();
+        }
+        return id;
+    }
+
+    /**
+     * 账单导入落一笔。和 add() 的区别：suspect 由调用方定（导入侧的证据是订单号，不是时间窗），
+     * 并且要把账单里的订单号一起写进 transaction_sources。
+     */
+    public long addImported(long ts, int cents, String channel, String merchant, String category,
+                           int kind, boolean suspect, String orderNo, int batchId) {
+        if (cents <= 0) return 0;
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("ts", ts);
+        v.put("cents", cents);
+        v.put("channel", channel);
+        v.put("merchant", Crypto.encrypt(merchant == null ? "" : merchant));
+        v.put("category", category);
+        v.put("kind", kind);
+        v.put("suspect", suspect ? 1 : 0);
+        v.put("in_expense", kind == 1 ? 0 : 1);
+        long id = db.insert("txn", null, v);
+        if (id <= 0) return 0;
+        addSource(db, id, "bill", batchId, orderNo, ts);
+        return id;
+    }
+
+    /** 某个订单号对应的那笔，补记一条「账单也确认过」的来源 */
+    public void markSeenInBill(long txnId, String orderNo, int batchId, long seenAt) {
+        addSource(getWritableDatabase(), txnId, "bill", batchId, orderNo, seenAt);
     }
 
     /** 某笔账有几个来源，详情页用来说明「这钱是从哪知道的」 */

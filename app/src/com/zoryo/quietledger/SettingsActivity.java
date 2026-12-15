@@ -32,6 +32,7 @@ public class SettingsActivity extends BaseActivity {
     private static final int REQ_JSON = 1002;
     private static final int REQ_BACKUP = 1003;
     private static final int REQ_RESTORE = 1004;
+    private static final int REQ_IMPORT = 1005;
 
     private TextView chanBadge, dbInfo, verText, verBadge, btnCheck, lastNotif, todayStat;
     private Switch swSecure;
@@ -87,6 +88,7 @@ public class SettingsActivity extends BaseActivity {
 
         findViewById(R.id.btnBackup).setOnClickListener(v -> askExportPassword());
         findViewById(R.id.btnRestore).setOnClickListener(v -> pickRestoreFile());
+        findViewById(R.id.btnImport).setOnClickListener(v -> pickImportFile());
 
         findViewById(R.id.btnSeed).setOnClickListener(v -> {
             seed();
@@ -395,6 +397,55 @@ public class SettingsActivity extends BaseActivity {
         }
     }
 
+    /**
+     * 选账单文件。微信导出来的 csv 在有的机型上报 text/csv，有的报 octet-stream，
+     * 所以这里不按类型过滤死，交给用户自己挑。
+     */
+    private void pickImportFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, REQ_IMPORT);
+        } catch (Exception e) {
+            Toast.makeText(this, "这台手机没有文件选择器", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 读文件、解析、对账都放后台：一份年度账单几千行，在主线程里会直接卡住界面 */
+    private void readBill(final android.net.Uri uri) {
+        Toast.makeText(this, "正在读账单…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                java.io.InputStream in = getContentResolver().openInputStream(uri);
+                if (in == null) throw new IllegalStateException("文件打不开");
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                in.close();
+
+                final Import.Result r = Import.parse(bos.toByteArray());
+                runOnUiThread(() -> {
+                    if (r.error != null) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("这份账单读不了")
+                                .setMessage(r.error)
+                                .setPositiveButton("知道了", null)
+                                .show();
+                        return;
+                    }
+                    Import.match(Ledger.get(this), r);
+                    ImportActivity.pending = r;
+                    startActivity(new Intent(this, ImportActivity.class));
+                });
+            } catch (Exception e) {
+                final String msg = e.getClass().getSimpleName();
+                runOnUiThread(() -> Toast.makeText(this, "读取失败：" + msg, Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
@@ -407,6 +458,10 @@ public class SettingsActivity extends BaseActivity {
         }
         if (req == REQ_RESTORE) {
             askRestorePassword(uri);
+            return;
+        }
+        if (req == REQ_IMPORT) {
+            readBill(uri);
             return;
         }
 

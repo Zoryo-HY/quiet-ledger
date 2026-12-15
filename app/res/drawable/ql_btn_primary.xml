@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  主按钮：用墨色做底、纸色做字。
+  深浅色换主题时 @color/ink 和 @color/bg 会一起翻转，这个按钮不用另外写一份深色版。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/ink" />
+    <corners android:radius="100dp" />
+</shape>

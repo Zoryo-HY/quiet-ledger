@@ -1,0 +1,176 @@
+package com.zoryo.quietledger;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 导入前的对账页：写库之前先把「会多出几笔、会合掉几笔、跳过了几笔」摆出来。
+ *
+ * <p>账单导入这种事最怕的不是漏，是把同一笔钱记两遍——用户看一眼总数就知道不对，
+ * 但要一笔笔找回来非常痛苦。所以宁可在这里多停一步。
+ */
+public class ImportActivity extends BaseActivity {
+
+    /** 设置页解析完把结果放这儿，这一页取走就清空，避免转屏或重进拿到旧数据 */
+    static Import.Result pending;
+
+    private Import.Result result;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        result = pending;
+        if (result == null || result.items.isEmpty()) {
+            Toast.makeText(this, "没有可导入的记录", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        setContentView(R.layout.activity_import);
+
+        findViewById(R.id.back).setOnClickListener(v -> finish());
+        findViewById(R.id.btnCancel).setOnClickListener(v -> finish());
+
+        ((TextView) findViewById(R.id.fmt)).setText(result.format);
+        ((TextView) findViewById(R.id.range)).setText(rangeText());
+        ((TextView) findViewById(R.id.numAdd)).setText(String.valueOf(result.willAdd));
+        ((TextView) findViewById(R.id.numMerge)).setText(String.valueOf(result.willMerge));
+        ((TextView) findViewById(R.id.numSkip)).setText(String.valueOf(result.neutral + result.income));
+        ((TextView) findViewById(R.id.explain)).setText(explain());
+
+        buildPreview();
+
+        TextView confirm = findViewById(R.id.btnConfirm);
+        if (result.willAdd + result.willMerge == 0) {
+            confirm.setEnabled(false);
+            confirm.setAlpha(0.35f);
+            confirm.setText("没有需要导入的");
+        } else {
+            confirm.setText(result.willAdd > 0 ? "导入 " + result.willAdd + " 笔" : "只补来源记录");
+            confirm.setOnClickListener(v -> doImport());
+        }
+    }
+
+    private String rangeText() {
+        SimpleDateFormat f = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA);
+        String a = f.format(new Date(result.fromTs));
+        String b = f.format(new Date(result.toTs));
+        String enc = "GBK".equals(result.encoding) ? " · 旧版编码" : "";
+        return a + " — " + b + " · 读到 " + result.rows + " 条" + enc;
+    }
+
+    private String explain() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("只收支出。收入 ").append(result.income).append(" 笔、转账还款这类不计收支的 ")
+                .append(result.neutral).append(" 笔都跳过了——这个 App 记的是花出去的钱，不是流水。");
+        if (result.willMerge > 0) {
+            sb.append("\n\n有 ").append(result.willMerge)
+                    .append(" 笔库里已经有了（订单号或金额时间对得上），不会重复记，只是补一条「账单也确认过」。");
+        }
+        if (result.suspect > 0) {
+            sb.append("\n\n另有 ").append(result.suspect)
+                    .append(" 笔同一天出现过一样的金额，可能是同一笔但时间差得远。照常导进来，标成「疑似重复」，你自己看一眼就知道。");
+        }
+        if (result.badAmount > 0 || result.badTime > 0) {
+            sb.append("\n\n还有 ").append(result.badAmount + result.badTime)
+                    .append(" 行读不懂（金额或时间格式不对），已经跳过。");
+        }
+        return sb.toString();
+    }
+
+    private void buildPreview() {
+        LinearLayout box = findViewById(R.id.previewBox);
+        List<Import.Item> list = result.changers();
+        int show = Math.min(list.size(), 40);
+        SimpleDateFormat f = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
+
+        for (int i = 0; i < show; i++) {
+            Import.Item it = list.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(9), 0, dp(9));
+
+            TextView t = new TextView(this);
+            t.setText(f.format(new Date(it.ts)));
+            t.setTextColor(getColor(R.color.ink3));
+            t.setTextSize(11);
+            row.addView(t, new LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            TextView m = new TextView(this);
+            m.setText(it.state == 1 ? it.merchant + "  ·  已存在" : it.merchant);
+            m.setTextColor(it.state == 1 ? getColor(R.color.ink3) : getColor(R.color.ink));
+            m.setTextSize(13);
+            m.setSingleLine(true);
+            m.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(m, mp);
+
+            TextView a = new TextView(this);
+            a.setText("¥" + String.format(Locale.CHINA, "%.2f", it.cents / 100.0));
+            a.setTextColor(getColor(R.color.ink2));
+            a.setTextSize(13);
+            row.addView(a, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            box.addView(row);
+
+            if (i < show - 1) {
+                View line = new View(this);
+                line.setBackgroundColor(getColor(R.color.line));
+                box.addView(line, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1));
+            }
+        }
+
+        if (list.size() > show) {
+            ((TextView) findViewById(R.id.previewMore)).setText("还有 " + (list.size() - show) + " 笔，导入后在账目里看");
+        } else {
+            findViewById(R.id.previewMore).setVisibility(View.GONE);
+        }
+        if (list.isEmpty()) {
+            ((TextView) findViewById(R.id.previewTitle)).setVisibility(View.GONE);
+        }
+    }
+
+    private void doImport() {
+        TextView confirm = findViewById(R.id.btnConfirm);
+        confirm.setEnabled(false);
+        confirm.setText("正在写入…");
+
+        int batch = (int) (System.currentTimeMillis() / 1000);
+        Ledger db = Ledger.get(this);
+        int added;
+        try {
+            added = Import.commit(db, result, batch);
+        } catch (Exception e) {
+            confirm.setEnabled(true);
+            confirm.setText("重试");
+            Toast.makeText(this, "写入失败：" + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        pending = null;
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("导入完成")
+                .setMessage("新加了 " + added + " 笔" + (result.willMerge > 0 ? "，另有 " + result.willMerge + " 笔补了来源记录" : "")
+                        + "。\n\n账目页的金额和统计已经把它们算进去了。")
+                .setNegativeButton("留在这页", null)
+                .setPositiveButton("去看账目", (d, w) -> {
+                    Intent i = new Intent(this, MainActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(i);
+                    finish();
+                })
+                .show();
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+}

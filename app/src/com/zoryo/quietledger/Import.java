@@ -1,0 +1,403 @@
+package com.zoryo.quietledger;
+
+import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 把微信、支付宝导出的账单 CSV 读进来。
+ *
+ * <p>通知只能记「从今往后」的账，装 App 之前的那些是空着的。账单能把这段补回来——
+ * 但账单里一个付款可能被记成好几行（退款、拆分、优惠），所以这里的重点是<b>别把同一笔钱记两遍</b>。
+ *
+ * <p>三步：解析（只认得出格式、不碰数据库）→ 对账（拿订单号和金额时间去库里比）→ 落库。
+ * 中间那步的结果要先给用户看，点确认才写。
+ */
+public final class Import {
+
+    public static final String FMT_WECHAT = "微信支付账单";
+    public static final String FMT_ALIPAY = "支付宝账单";
+    public static final String FMT_UNKNOWN = "认不出来的文件";
+
+    /** 一条账单记录 */
+    public static final class Item {
+        public long ts;
+        public int cents;
+        public String merchant = "";
+        public String goods = "";
+        public String category = Rules.OTHER;
+        public String channel = "";
+        public String orderNo = "";
+        /** 0 支出，1 收入，2 不计收支 */
+        public int dir;
+        /** 0 待新增，1 库里已有同一笔（只补来源），2 疑似重复仍会导入，3 不收这种 */
+        public int state;
+        /** 给人看的说明 */
+        public String why = "";
+        /** 库里已存在时对应的 id */
+        public long existId;
+    }
+
+    public static final class Result {
+        public String format = FMT_UNKNOWN;
+        public String encoding = "UTF-8";
+        public int rows;          // 有效数据行
+        public int expense;
+        public int income;
+        public int neutral;
+        public int willAdd;
+        public int willMerge;
+        public int suspect;
+        public int badAmount;
+        public int badTime;
+        public long fromTs, toTs;
+        public final List<Item> items = new ArrayList<>();
+        public String error;
+
+        /** 只留需要用户做决定的：会新增的、会合并的 */
+        public List<Item> changers() {
+            List<Item> out = new ArrayList<>();
+            for (Item it : items) {
+                if (it.state == 0 || it.state == 2 || it.state == 1) out.add(it);
+            }
+            return out;
+        }
+    }
+
+    private Import() {
+    }
+
+    // ---------------- 第一步：解析 ----------------
+
+    public static Result parse(byte[] raw) {
+        Result r = new Result();
+        if (raw == null || raw.length == 0) {
+            r.error = "文件是空的";
+            return r;
+        }
+        String text;
+        try {
+            text = decodeStrict(raw, "UTF-8");
+            r.encoding = "UTF-8";
+        } catch (CharacterCodingException e) {
+            try {
+                text = decodeStrict(raw, "GBK");
+                r.encoding = "GBK";
+            } catch (CharacterCodingException e2) {
+                r.error = "这个文件的编码认不出来，可能不是账单 CSV";
+                return r;
+            }
+        }
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
+
+        List<List<String>> rows = split(text);
+        if (rows.isEmpty()) {
+            r.error = "文件里没有内容";
+            return r;
+        }
+
+        // 找表头：账单前面有十几行说明文字，真正的表头是同时含「交易」和「金额」的那一行
+        int headIdx = -1;
+        for (int i = 0; i < Math.min(rows.size(), 60); i++) {
+            List<String> row = rows.get(i);
+            String joined = join(row);
+            if (joined.contains("金额") && (joined.contains("交易时间") || joined.contains("交易创建时间")
+                    || joined.contains("付款时间") || joined.contains("交易号"))) {
+                headIdx = i;
+                break;
+            }
+        }
+        if (headIdx < 0) {
+            r.error = "没找到账单表头。微信在「账单 → 常见问题 → 下载账单」，支付宝在「我的 → 账单 → 开具交易流水证明」";
+            return r;
+        }
+
+        List<String> head = rows.get(headIdx);
+        r.format = detect(head);
+
+        int cTime = firstOf(head, "交易时间", "交易创建时间");
+        int cPay = indexOf(head, "付款时间");
+        int cPeer = indexOf(head, "交易对方");
+        int cGoods = firstOf(head, "商品名称", "商品");
+        int cDir = indexOf(head, "收/支");
+        int cAmt = startsWith(head, "金额");
+        int cOrder = firstOf(head, "交易单号", "交易号");
+
+        if (cTime < 0 || cAmt < 0) {
+            r.error = "账单缺了时间或金额列，这个版本可能改了格式";
+            return r;
+        }
+
+        SimpleDateFormat[] fmts = {
+                new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA),
+                new SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.CHINA),
+                new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA),
+        };
+
+        r.fromTs = Long.MAX_VALUE;
+        r.toTs = 0;
+
+        for (int i = headIdx + 1; i < rows.size(); i++) {
+            List<String> row = rows.get(i);
+            if (row.size() <= Math.max(cTime, cAmt)) continue;
+            String timeRaw = cell(row, cTime);
+            if (timeRaw.isEmpty()) continue;
+
+            Item it = new Item();
+            it.ts = parseTime(fmts, timeRaw);
+            if (it.ts <= 0) {
+                // 微信账单结尾有一行「共 x 笔」之类的统计，解析不了很正常，不算错
+                if (looksLikeData(timeRaw)) r.badTime++;
+                continue;
+            }
+            String amtRaw = cell(row, cAmt);
+            it.cents = parseCents(amtRaw);
+            if (it.cents <= 0) {
+                r.badAmount++;
+                continue;
+            }
+
+            it.merchant = cell(row, cPeer);
+            it.goods = cell(row, cGoods);
+            if (it.merchant.isEmpty()) it.merchant = it.goods;
+            if (it.merchant.isEmpty()) it.merchant = "未识别商户";
+            it.orderNo = cell(row, cOrder);
+            it.dir = dirOf(cell(row, cDir));
+
+            // 支付宝的付款时间为空时说明这单没真正付出去，用创建时间兜底
+            if (cPay >= 0) {
+                long paid = parseTime(fmts, cell(row, cPay));
+                if (paid > 0) it.ts = paid;
+            }
+
+            String cat = Rules.classify(it.merchant, r.format);
+            if (Rules.OTHER.equals(cat) && !it.goods.isEmpty()) cat = Rules.classify(it.goods, r.format);
+            it.category = cat;
+            it.channel = FMT_WECHAT.equals(r.format) ? "微信" : "支付宝";
+
+            r.rows++;
+            if (it.dir == 0) r.expense++;
+            else if (it.dir == 1) r.income++;
+            else r.neutral++;
+
+            if (it.ts < r.fromTs) r.fromTs = it.ts;
+            if (it.ts > r.toTs) r.toTs = it.ts;
+            r.items.add(it);
+        }
+
+        if (r.items.isEmpty()) {
+            r.error = "表头认出来了，但一行数据也没读出来";
+        }
+        return r;
+    }
+
+    /** 第二步：和库里已有的账对一遍 */
+    public static void match(Ledger db, Result r) {
+        if (r == null || r.items.isEmpty()) return;
+        for (Item it : r.items) {
+            if (it.dir != 0) {
+                it.state = 3;
+                it.why = it.dir == 1 ? "收入，不收" : "不计收支（转账/还款等），不收";
+                continue;
+            }
+            // L1：订单号是硬证据，同一个订单号导过就是导过
+            long byOrder = db.idByOrderNo(it.orderNo);
+            if (byOrder > 0) {
+                it.state = 1;
+                it.existId = byOrder;
+                it.why = "这笔已经在了（订单号对得上）";
+                r.willMerge++;
+                continue;
+            }
+            // L2：金额相同、时间在 5 分钟内，多半正是通知记过的那笔，补个来源就行
+            long near = db.idNear(it.cents, it.ts - 5 * 60 * 1000L, it.ts + 5 * 60 * 1000L);
+            if (near > 0) {
+                it.state = 1;
+                it.existId = near;
+                it.why = "库里已经有一笔金额时间都对得上的";
+                r.willMerge++;
+                continue;
+            }
+            // L3：金额相同、同一天，可能是同一笔但时间差得多（通知延迟、跨零点），
+            // 不替用户决定，导进去并标成「疑似重复」，界面上能看见
+            long sameDay = db.idNear(it.cents, it.ts - 12 * 3600 * 1000L, it.ts + 12 * 3600 * 1000L);
+            if (sameDay > 0) {
+                it.state = 2;
+                it.why = "同一天有一样的金额，先导进来并标成疑似重复";
+                r.suspect++;
+                r.willAdd++;
+                continue;
+            }
+            it.state = 0;
+            r.willAdd++;
+        }
+    }
+
+    /** 第三步：按用户确认的结果写库 */
+    public static int commit(Ledger db, Result r, int batchId) {
+        if (r == null) return 0;
+        int n = 0;
+        for (Item it : r.items) {
+            if (it.state == 1) {
+                // 已经有的那笔，补一条来源，让它知道「账单也确认过」
+                if (it.orderNo != null && !it.orderNo.isEmpty()) {
+                    db.markSeenInBill(it.existId, it.orderNo, batchId, it.ts);
+                }
+                continue;
+            }
+            if (it.state != 0 && it.state != 2) continue;
+            long id = db.addImported(it.ts, it.cents, it.channel, it.merchant, it.category,
+                    it.dir == 0 ? 0 : 1, it.state == 2, it.orderNo, batchId);
+            if (id > 0) n++;
+        }
+        return n;
+    }
+
+    // ---------------- 细节 ----------------
+
+    private static String decodeStrict(byte[] raw, String charset) throws CharacterCodingException {
+        Charset cs = Charset.forName(charset);
+        return cs.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(raw))
+                .toString();
+    }
+
+    private static String detect(List<String> head) {
+        String h = join(head);
+        if (h.contains("交易单号") || h.contains("商户单号")) return FMT_WECHAT;
+        if (h.contains("交易号") || h.contains("商家订单号")) return FMT_ALIPAY;
+        return FMT_UNKNOWN;
+    }
+
+    private static String join(List<String> row) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : row) sb.append(s).append(' ');
+        return sb.toString();
+    }
+
+    private static String cell(List<String> row, int idx) {
+        if (idx < 0 || idx >= row.size()) return "";
+        String s = row.get(idx);
+        if (s == null) return "";
+        s = s.trim();
+        if (s.equals("/") || s.equals("\\") || s.equals("-")) return "";
+        return s;
+    }
+
+    private static int indexOf(List<String> head, String name) {
+        for (int i = 0; i < head.size(); i++) {
+            if (head.get(i) != null && head.get(i).trim().equals(name)) return i;
+        }
+        return -1;
+    }
+
+    private static int startsWith(List<String> head, String name) {
+        for (int i = 0; i < head.size(); i++) {
+            if (head.get(i) != null && head.get(i).trim().startsWith(name)) return i;
+        }
+        return -1;
+    }
+
+    private static int firstOf(List<String> head, String a, String b) {
+        int i = indexOf(head, a);
+        return i >= 0 ? i : indexOf(head, b);
+    }
+
+    private static int dirOf(String s) {
+        if (s.isEmpty()) return 2;
+        if (s.contains("支出")) return 0;
+        if (s.contains("收入")) return 1;
+        return 2;
+    }
+
+    private static long parseTime(SimpleDateFormat[] fmts, String s) {
+        if (s == null) return 0;
+        s = s.trim();
+        if (s.isEmpty()) return 0;
+        for (SimpleDateFormat f : fmts) {
+            try {
+                Date d = f.parse(s);
+                if (d != null) return d.getTime();
+            } catch (Exception ignored) {
+            }
+        }
+        return 0;
+    }
+
+    private static boolean looksLikeData(String s) {
+        return s.length() >= 4 && Character.isDigit(s.charAt(0));
+    }
+
+    /** 金额可能带 ¥、￥、千分位逗号，也可能是负数；返回分 */
+    static int parseCents(String s) {
+        if (s == null) return 0;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9' || c == '.' || c == '-') sb.append(c);
+        }
+        if (sb.length() == 0) return 0;
+        try {
+            BigDecimal bd = new BigDecimal(sb.toString());
+            if (bd.signum() < 0) bd = bd.negate();
+            return bd.multiply(BigDecimal.valueOf(100)).setScale(0, BigDecimal.ROUND_HALF_UP).intValue();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /**
+     * CSV 拆行。备注里会有逗号和换行，所以不能按行简单切。
+     */
+    static List<List<String>> split(String text) {
+        List<List<String>> out = new ArrayList<>();
+        List<String> cur = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quoted) {
+                if (c == '"') {
+                    if (i + 1 < text.length() && text.charAt(i + 1) == '"') {
+                        sb.append('"');
+                        i++;
+                    } else {
+                        quoted = false;
+                    }
+                } else {
+                    sb.append(c);
+                }
+            } else {
+                if (c == '"') {
+                    quoted = true;
+                } else if (c == ',') {
+                    cur.add(sb.toString());
+                    sb.setLength(0);
+                } else if (c == '\n') {
+                    cur.add(sb.toString());
+                    sb.setLength(0);
+                    out.add(cur);
+                    cur = new ArrayList<>();
+                } else if (c == '\r') {
+                    // 忽略，等 \n
+                } else {
+                    sb.append(c);
+                }
+            }
+        }
+        if (sb.length() > 0 || !cur.isEmpty()) {
+            cur.add(sb.toString());
+            out.add(cur);
+        }
+        return out;
+    }
+}
