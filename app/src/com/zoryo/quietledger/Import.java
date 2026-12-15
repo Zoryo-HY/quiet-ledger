@@ -48,6 +48,8 @@ public final class Import {
     public static final class Result {
         public String format = FMT_UNKNOWN;
         public String encoding = "UTF-8";
+        /** 文件是从压缩包里拆出来的（邮箱收到的账单都是打包的） */
+        public boolean fromZip;
         public int rows;          // 有效数据行
         public int expense;
         public int income;
@@ -82,24 +84,9 @@ public final class Import {
             r.error = "文件是空的";
             return r;
         }
-        String text;
-        try {
-            text = decodeStrict(raw, "UTF-8");
-            r.encoding = "UTF-8";
-        } catch (CharacterCodingException e) {
-            try {
-                text = decodeStrict(raw, "GBK");
-                r.encoding = "GBK";
-            } catch (CharacterCodingException e2) {
-                r.error = "这个文件的编码认不出来，可能不是账单 CSV";
-                return r;
-            }
-        }
-        if (text.startsWith("\uFEFF")) text = text.substring(1);
-
-        List<List<String>> rows = split(text);
-        if (rows.isEmpty()) {
-            r.error = "文件里没有内容";
+        List<List<String>> rows = loadRows(raw, r);
+        if (rows == null || rows.isEmpty()) {
+            if (r.error == null) r.error = "文件里没有内容";
             return r;
         }
 
@@ -115,7 +102,8 @@ public final class Import {
             }
         }
         if (headIdx < 0) {
-            r.error = "没找到账单表头。微信在「账单 → 常见问题 → 下载账单」，支付宝在「我的 → 账单 → 开具交易流水证明」";
+            r.error = "没找到账单表头。微信在「钱包 → 账单 → 右上角··· → 下载账单 → 用于个人对账」，选 Excel；"
+                    + "支付宝在网页版「交易记录 → 下载」";
             return r;
         }
 
@@ -262,6 +250,66 @@ public final class Import {
 
     // ---------------- 细节 ----------------
 
+    /**
+     * 拿到「行 × 列」的文本。微信「用于个人对账」给的是 xlsx，支付宝给的是 csv，
+     * 两家都装在带密码的 zip 里发到邮箱——用户在手机上解压出来的那一个才有用。
+     */
+    private static List<List<String>> loadRows(byte[] raw, Result r) {
+        if (raw.length > 4 && raw[0] == '%' && raw[1] == 'P' && raw[2] == 'D' && raw[3] == 'F') {
+            r.error = "这是 PDF。PDF 里那些字是按坐标散落的排版碎片，抽出来行列全乱——"
+                    + "金额和商户只要错位一格，记进去的就是别人的账。\n\n"
+                    + "要往里补账，请在微信「钱包 → 账单 → 右上角··· → 下载账单 → 用于个人对账」"
+                    + "选 Excel，或者支付宝网页版「交易记录 → 下载」拿 CSV。"
+                    + "这两个都是给对账用的结构化文件，PDF 那份是盖章的证明材料，用途不一样。";
+            return null;
+        }
+        if (Xlsx.looksLikeZip(raw)) {
+            r.fromZip = true;
+            try {
+                List<List<String>> rows = Xlsx.read(raw);
+                r.encoding = "Excel";
+                return rows;
+            } catch (Exception xlsxFail) {
+                // 不是 xlsx，那就看看压缩包里是不是装着 csv（未加密的包能直接拆）
+                byte[] csv = null;
+                for (String name : Xlsx.entries(raw)) {
+                    if (name.toLowerCase().endsWith(".csv")) {
+                        try {
+                            csv = Xlsx.entryBytes(raw, name);
+                        } catch (Exception ignored) {
+                        }
+                        if (csv != null) break;
+                    }
+                }
+                if (csv == null) {
+                    r.error = "这个压缩包打不开。微信发来的是带解压码的 zip，"
+                            + "先用微信消息里那串 6 位数字解压，再把里面的 Excel 或 CSV 选进来。";
+                    return null;
+                }
+                return rowsFromText(csv, r);
+            }
+        }
+        return rowsFromText(raw, r);
+    }
+
+    private static List<List<String>> rowsFromText(byte[] raw, Result r) {
+        String text;
+        try {
+            text = decodeStrict(raw, "UTF-8");
+            if (r.encoding == null) r.encoding = "UTF-8";
+        } catch (CharacterCodingException e) {
+            try {
+                text = decodeStrict(raw, "GBK");
+                r.encoding = "GBK";
+            } catch (CharacterCodingException e2) {
+                r.error = "这个文件的编码认不出来，可能不是账单";
+                return null;
+            }
+        }
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
+        return split(text);
+    }
+
     private static String decodeStrict(byte[] raw, String charset) throws CharacterCodingException {
         Charset cs = Charset.forName(charset);
         return cs.newDecoder()
@@ -327,6 +375,18 @@ public final class Import {
             try {
                 Date d = f.parse(s);
                 if (d != null) return d.getTime();
+            } catch (Exception ignored) {
+            }
+        }
+        // Excel 把日期存成数字（1900-01-01 起的第几天）。账单里时间一般是文本，
+        // 但用户拿 Excel 另存过一次就可能变成数字，认不出来会整表丢行，所以兜一层。
+        if (s.matches("\\d{5}(\\.\\d+)?")) {
+            try {
+                double v = Double.parseDouble(s);
+                if (v > 20000 && v < 80000) {
+                    long ms = Math.round((v - 25569.0) * 86400000.0);
+                    return ms - java.util.TimeZone.getDefault().getOffset(ms);
+                }
             } catch (Exception ignored) {
             }
         }

@@ -63,8 +63,10 @@ public class ImportActivity extends BaseActivity {
         SimpleDateFormat f = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA);
         String a = f.format(new Date(result.fromTs));
         String b = f.format(new Date(result.toTs));
-        String enc = "GBK".equals(result.encoding) ? " · 旧版编码" : "";
-        return a + " — " + b + " · 读到 " + result.rows + " 条" + enc;
+        StringBuilder sb = new StringBuilder(a + " — " + b + " · 读到 " + result.rows + " 条");
+        if (result.fromZip) sb.append(" · 压缩包内");
+        if ("GBK".equals(result.encoding)) sb.append(" · 旧版编码");
+        return sb.toString();
     }
 
     private String explain() {
