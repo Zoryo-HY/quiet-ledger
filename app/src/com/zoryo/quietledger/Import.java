@@ -45,6 +45,15 @@ public final class Import {
         public String why = "";
         /** 库里已存在时对应的 id */
         public long existId;
+        /**
+         * 这个 existId 是不是**唯一**能对上的。
+         *
+         * <p>合并（state=1）只需要「像」，但回填商户名需要「确定」：
+         * 同一小时里两笔一样的钱、两家不同的店，合并时挑最近那笔没关系（账没多没少），
+         * 但拿账单的「瑞幸」去改那笔「隔壁便利店」就是错的。所以只有订单号命中、
+         * 或同窗口候选恰好一笔时，才允许回填。
+         */
+        public boolean existCertain;
     }
 
     public static final class Result {
@@ -63,6 +72,8 @@ public final class Import {
         public int refund;
         public int badAmount;
         public int badTime;
+        /** 这次回填了多少笔的商户名（都是原来只写着「微信支付」的那种） */
+        public int backfilled;
         public long fromTs, toTs;
         public final List<Item> items = new ArrayList<>();
         public String error;
@@ -223,6 +234,7 @@ public final class Import {
             if (byOrder > 0) {
                 it.state = 1;
                 it.existId = byOrder;
+                it.existCertain = true;          // 订单号唯一，回填商户名不需要再犹豫
                 it.why = "这笔已经在了（订单号对得上）";
                 r.willMerge++;
                 continue;
@@ -233,6 +245,9 @@ public final class Import {
             if (near > 0 && sameMerchant(db.merchantById(near), it.merchant)) {
                 it.state = 1;
                 it.existId = near;
+                // 合并可以「像」，回填必须「确定」：这一窗口里如果不止一笔，就不许改名字
+                it.existCertain = db.idNearCount(it.cents,
+                        it.ts - 5 * 60 * 1000L, it.ts + 5 * 60 * 1000L) == 1;
                 it.why = "库里已经有一笔金额时间都对得上的";
                 r.willMerge++;
                 continue;
@@ -269,9 +284,30 @@ public final class Import {
 
     /** 这个名字有信息量吗。「微信支付」「云闪付」以及两三个字的短名，都当作没法比 */
     static boolean weakMerchant(String s) {
+        if (s == null || s.trim().isEmpty()) return true;
         if (s.length() <= 3) return true;
         return s.contains("支付") || s.contains("银行卡") || s.contains("消费")
                 || s.contains("转账") || s.contains("微信") || s.contains("支付宝") || s.contains("云闪付");
+    }
+
+    /**
+     * 要不要用账单里的商户名补这一笔。
+     *
+     * <p>这条规则是 v1.8.3 的核心，所以单独拎出来做成纯函数——它能被桌面测试直接覆盖，
+     * 不用起 SQLite。所有「该不该覆盖」的判断只有这一份，{@link Ledger#backfillMerchant} 也调它。
+     *
+     * @param cur     库里现在的商户名
+     * @param src     现在名字的来历（0 自动解析、1 账单回填、2 用户手改）
+     * @param bill    账单给的名字
+     */
+    public static boolean needBackfill(String cur, int src, String bill) {
+        if (src == 2) return false;                                  // 人写的，机器不动
+        String next = bill == null ? "" : bill.trim();
+        if (next.isEmpty() || Rules.merchantUnknown(next)) return false;   // 账单也没有真名
+        String now = cur == null ? "" : cur.trim();
+        // 现在已经是可信的实义名，就别动；只有「未知」或「上次也是账单补的」才继续
+        if (!Rules.merchantUnknown(now) && src != 1) return false;
+        return !next.equals(now);                                    // 没变化＝不写，幂等
     }
 
     /** 第三步：按用户确认的结果写库 */
@@ -283,6 +319,11 @@ public final class Import {
                 // 已经有的那笔，补一条来源，让它知道「账单也确认过」
                 if (it.orderNo != null && !it.orderNo.isEmpty()) {
                     db.markSeenInBill(it.existId, it.orderNo, batchId, it.ts);
+                }
+                // 顺带把商户名补全：通知只留了「微信支付」，账单里才有「瑞幸咖啡」。
+                // 只有证据确定（订单号命中，或同窗口唯一候选）才动，宁少不补错。
+                if (it.existCertain && db.backfillMerchant(it.existId, it.merchant, it.category)) {
+                    r.backfilled++;
                 }
                 continue;
             }

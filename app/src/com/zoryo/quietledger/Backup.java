@@ -74,6 +74,9 @@ public final class Backup {
             // i 是原库里的 id，r 是退款指向的原账 id。恢复时 id 会重排，靠这两个字段把关联接回去
             o.put("i", r.id);
             o.put("r", r.refundOf);
+            // 商户名的来历：0 自动解析、1 账单回填、2 用户手改。不带上它，
+            // 恢复后账单回填会把用户自己写的名字盖掉
+            o.put("ms", r.merchantSrc);
             ra.put(o);
         }
         JSONArray la = new JSONArray();
@@ -180,7 +183,10 @@ public final class Backup {
                         o.optInt("s", 0) == 1,
                         o.optString("n", ""),
                         o.optInt("e", 1) == 1,
-                        o.optLong("r", 0)));
+                        o.optLong("r", 0),
+                        // 老备份里没有这个字段，默认 0（自动解析）——宁可标错来源，
+                        // 也不要把用户手改过的名字当成可被账单覆盖的
+                        o.optInt("ms", 0)));
             }
         }
         List<String[]> learned = new ArrayList<>();

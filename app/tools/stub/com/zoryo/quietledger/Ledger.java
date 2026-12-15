@@ -17,6 +17,16 @@ public class Ledger {
         return 0;
     }
 
+    /** 同窗口候选数。桩里返回 1（"唯一"），让回填那条分支能走通 */
+    public int idNearCount(int cents, long fromTs, long toTs) {
+        return 1;
+    }
+
+    /** 回填商户名。桩里没有库，一律说「没写」 */
+    public boolean backfillMerchant(long id, String billMerchant, String billCategory) {
+        return false;
+    }
+
     public String merchantById(long id) {
         return "";
     }

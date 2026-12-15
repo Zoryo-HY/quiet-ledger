@@ -23,6 +23,8 @@ public class TestImport {
         fail += checkZipCsv();
         fail += checkSameMerchant();
         fail += checkBrandOf();
+        fail += checkUnknownMerchant();
+        fail += checkBackfillRule();
         System.out.println(fail == 0 ? "\nALL PASS" : "\n" + fail + " FAILED");
         if (fail > 0) System.exit(1);
     }
@@ -51,6 +53,53 @@ public class TestImport {
         fail += expect("横杠不动", "京东-自营", Rules.brandOf("京东-自营"));
         fail += expect("没括号原样返回", "沙县小吃", Rules.brandOf("沙县小吃"));
         fail += expect("空串不炸", "", Rules.brandOf(""));
+        return fail;
+    }
+
+    /**
+     * 「微信支付」是渠道，不是商户。
+     * 这里最怕的是反过来——把「京东」「淘宝」这种两三个字的真商户判成未知。
+     */
+    private static int checkUnknownMerchant() {
+        System.out.println("=== 未知商户（不把渠道当店名）===");
+        int fail = 0;
+        fail += expect("微信支付", true, Rules.merchantUnknown("微信支付"));
+        fail += expect("支付宝", true, Rules.merchantUnknown("支付宝"));
+        fail += expect("云闪付", true, Rules.merchantUnknown("云闪付"));
+        fail += expect("银行卡消费", true, Rules.merchantUnknown("银行卡消费"));
+        fail += expect("银行名（无收款方）", true, Rules.merchantUnknown("中国农业银行"));
+        fail += expect("空", true, Rules.merchantUnknown(""));
+        fail += expect("两字真商户（京东）", false, Rules.merchantUnknown("京东"));
+        fail += expect("两字真商户（淘宝）", false, Rules.merchantUnknown("淘宝"));
+        fail += expect("三字真商户（美团）", false, Rules.merchantUnknown("美团"));
+        fail += expect("带后缀的真商户", false, Rules.merchantUnknown("瑞幸咖啡(焦作万达店)"));
+        fail += expect("列表显示：未知", "商户未知", Rules.merchantLabel("微信支付"));
+        fail += expect("列表显示：原名", "瑞幸咖啡", Rules.merchantLabel("瑞幸咖啡"));
+        return fail;
+    }
+
+    /**
+     * 回填规则。这是 v1.8.3 最容易出错的地方：
+     * 补错了没人发现，所以每条规则都要有一个反例守着。
+     */
+    private static int checkBackfillRule() {
+        System.out.println("=== 回填规则（宁可少补，不可补错）===");
+        int fail = 0;
+        // src: 0 自动解析、1 账单回填、2 用户手改
+        fail += expect("未知名可以被账单补", true,
+                Import.needBackfill("微信支付", 0, "瑞幸咖啡"));
+        fail += expect("用户手改的不许覆盖", false,
+                Import.needBackfill("楼下那家咖啡", 2, "瑞幸咖啡"));
+        fail += expect("已有实义名不覆盖", false,
+                Import.needBackfill("星巴克", 0, "瑞幸咖啡"));
+        fail += expect("账单名也是渠道名", false,
+                Import.needBackfill("微信支付", 0, "支付宝"));
+        fail += expect("账单名为空", false,
+                Import.needBackfill("微信支付", 0, ""));
+        fail += expect("同上一次（幂等）", false,
+                Import.needBackfill("瑞幸咖啡", 1, "瑞幸咖啡"));
+        fail += expect("上次补错、这次能纠正", true,
+                Import.needBackfill("瑞幸咖啡", 1, "星巴克"));
         return fail;
     }
 

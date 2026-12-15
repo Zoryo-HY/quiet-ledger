@@ -63,10 +63,14 @@ public class DetailActivity extends BaseActivity {
         boolean isRefund = r.kind == 2;
 
         amount.setText((isRefund ? "+" : "") + MainActivity.money(r.cents));
-        merchant.setText(r.merchant);
+        boolean unknownName = Rules.merchantUnknown(r.merchant);
+        merchant.setText(Rules.merchantLabel(r.merchant));
         rowTime.setText(full.format(new Date(r.ts)));
         rowCategory.setText(cat + (Rules.isNeed(cat) ? " · 躲不掉" : " · 非必需"));
-        rowSource.setText(ch + (isRefund ? " · 退款通知" : " · 付款通知"));
+        // 认不出来时把原文留在这一行——「微信支付」是证据，不是商户，但不能丢
+        rowSource.setText(ch + (isRefund ? " · 退款通知" : " · 付款通知")
+                + (unknownName && r.merchant != null && !r.merchant.trim().isEmpty()
+                ? " · 原文「" + r.merchant.trim() + "」" : ""));
 
         StringBuilder st = new StringBuilder();
         if (isRefund) {
@@ -77,6 +81,8 @@ public class DetailActivity extends BaseActivity {
             long refunded = Ledger.get(this).refundedOf(r.id);
             if (refunded > 0) st.append(" · 其中已退 ").append(MainActivity.money(refunded));
         }
+        if (r.merchantSrc == 1 && !unknownName) st.append(" · 商户名来自官方账单");
+        if (r.merchantSrc == 2) st.append(" · 商户名是手动写的");
         if (r.suspect) st.append(" · 疑似跨渠道重复");
         if (r.note != null && !r.note.isEmpty()) st.append(" · 有备注");
         rowStatus.setText(st.toString());
@@ -92,6 +98,11 @@ public class DetailActivity extends BaseActivity {
                     + "通知里常常只有「微信支付」四个字，没有商户名——这种情况下硬猜一个原账，"
                     + "比不猜更坏。它仍然会冲减当月支出合计，只是详情页暂时没挂到具体那一笔。\n"
                     + "导一次官方账单，带上商户名，它会自己重新对一遍。");
+        } else if (unknownName) {
+            hint.setText("这条通知里没有商户名，只写了「" + (r.merchant == null ? "" : r.merchant.trim())
+                    + "」——那是付款渠道，不是这家店。\n"
+                    + "所以这里显示「商户未知」，而不是把那四个字当成一家店名。\n"
+                    + "长按这一笔可以自己填商户名；或者导一次官方账单，账单里有真实商户名，会自动补上。");
         } else {
             hint.setText("这笔是从「" + r.channel + "」的付款通知里读出来的，通知到达的那一刻自动记下，"
                     + "不需要你打开这个 App。\n"

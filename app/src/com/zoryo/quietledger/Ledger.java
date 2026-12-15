@@ -22,7 +22,7 @@ import java.util.Set;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 8;
+    private static final int DB_VER = 9;
     /**
      * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
      * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
@@ -85,6 +85,7 @@ public class Ledger extends SQLiteOpenHelper {
                 "note TEXT," +
                 "in_expense INTEGER NOT NULL DEFAULT 1," +
                 "refund_of INTEGER NOT NULL DEFAULT 0," +
+                "merchant_src INTEGER NOT NULL DEFAULT 0," +
                 "sig TEXT)");
         db.execSQL("CREATE INDEX idx_ts ON txn(ts)");
         db.execSQL("CREATE INDEX idx_dedup ON txn(cents, channel, ts)");
@@ -140,6 +141,11 @@ public class Ledger extends SQLiteOpenHelper {
             // 记「哪个来源的哪一段账单核对过」。以前只有一句话说数据来自通知还是账单，
             // 用户三个月不导账单，缺口就又变隐形了。有了这张表，能明确说「微信核到 11 月 30 日」。
             createRecon(db);
+        }
+        if (oldVersion < 9) {
+            // 商户名是从哪来的：0 自动解析（通知/账单新增）、1 账单回填、2 用户手改。
+            // 加这一列是为了让「账单回填」不会覆盖用户自己打的名字——那是人写的，机器不该改。
+            db.execSQL("ALTER TABLE txn ADD COLUMN merchant_src INTEGER NOT NULL DEFAULT 0");
         }
     }
 
@@ -364,6 +370,80 @@ public class Ledger extends SQLiteOpenHelper {
         return id;
     }
 
+    /**
+     * 同样的窗口里有几笔候选。
+     *
+     * <p>判断「是不是同一笔」时用 {@link #idNear}（宁可多认一分，别记两遍）；
+     * 但**回填商户名**必须看这个数：候选不唯一就说明不知道是哪一笔，不许挑一个改。
+     */
+    public int idNearCount(int cents, long fromTs, long toTs) {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM txn WHERE cents=? AND ts BETWEEN ? AND ?",
+                new String[]{String.valueOf(cents), String.valueOf(fromTs), String.valueOf(toTs)});
+        int n = 0;
+        try {
+            if (c.moveToFirst()) n = c.getInt(0);
+        } finally {
+            c.close();
+        }
+        return n;
+    }
+
+    /**
+     * 用官方账单里的商户名/分类补全一笔通知记下的账。返回是否真的写了。
+     *
+     * <p>这是 v1.8.3 的核心：通知只能给出「微信支付」，账单才有「瑞幸咖啡」。
+     * 但补全比合并危险——合错了多一笔，数得出来；补错了一整个月都不会有人发现。所以规则一路往保守走：
+     *
+     * <ul>
+     *   <li>用户自己改过的名字（merchant_src=2）永远不动</li>
+     *   <li>账单给的名字也是空的、或是「微信支付」这种渠道名，不写</li>
+     *   <li>当前名字已经是实义商户名（且不是上一轮账单补的），不覆盖</li>
+     *   <li>分类单独判断：只有当前是「其他」才用账单的分类——
+     *       账单的商户名准，不代表它的分类比本地关键词更懂你</li>
+     * </ul>
+     *
+     * <p>幂等：名字没变就不写。同一份账单导十次，结果和第一次一样。
+     */
+    public boolean backfillMerchant(long id, String billMerchant, String billCategory) {
+        if (id <= 0) return false;
+        Row r = row(id);
+        if (r == null) return false;
+        if (!Import.needBackfill(r.merchant, r.merchantSrc, billMerchant)) return false;
+
+        String next = billMerchant.trim();
+        String cur = r.merchant == null ? "" : r.merchant.trim();
+
+        ContentValues v = new ContentValues();
+        boolean changed = false;
+        if (!next.equals(cur)) {
+            v.put("merchant", Crypto.encrypt(next));
+            changed = true;
+        }
+        if (Rules.OTHER.equals(r.category) && billCategory != null
+                && !billCategory.isEmpty() && !Rules.OTHER.equals(billCategory)) {
+            v.put("category", billCategory);
+            changed = true;
+        }
+        if (!changed) return false;                               // 幂等的关键：没变化就不写
+        v.put("merchant_src", 1);
+        return getWritableDatabase().update("txn", v, "_id=?",
+                new String[]{String.valueOf(id)}) > 0;
+    }
+
+    /** 用户自己改商户名。改完打上 src=2，以后账单回填一律绕开它 */
+    public void setMerchant(long id, String name, String category) {
+        if (id <= 0) return;
+        String m = name == null ? "" : name.trim();
+        if (m.isEmpty()) return;
+        ContentValues v = new ContentValues();
+        v.put("merchant", Crypto.encrypt(m));
+        v.put("merchant_src", 2);
+        if (category != null && !category.isEmpty()) v.put("category", category);
+        getWritableDatabase().update("txn", v, "_id=?", new String[]{String.valueOf(id)});
+        if (!Rules.merchantUnknown(m)) remember(m, category);
+    }
+
     /** 取一笔账的商户名（已解密）。账单对账时用来判断「同金额的那笔是不是同一家店」 */
     public String merchantById(long id) {
         if (id <= 0) return "";
@@ -395,6 +475,8 @@ public class Ledger extends SQLiteOpenHelper {
         v.put("kind", kind);
         v.put("suspect", suspect ? 1 : 0);
         v.put("in_expense", kind == 1 ? 0 : 1);
+        // 这个名字来自官方账单，是可信的
+        v.put("merchant_src", 1);
         long id = db.insert("txn", null, v);
         if (id <= 0) return 0;
         addSource(db, id, "bill", batchId, orderNo, ts);
@@ -543,6 +625,8 @@ public class Ledger extends SQLiteOpenHelper {
         v.put("note", note == null || note.isEmpty() ? null : Crypto.encrypt(note));
         v.put("in_expense", 1);
         v.put("refund_of", 0);
+        // 用户自己打的，最高优先级：以后账单回填不许覆盖
+        v.put("merchant_src", 2);
         long id = db.insert("txn", null, v);
         if (id <= 0) return 0;
         addSource(db, id, "manual", null, ts);
@@ -618,7 +702,8 @@ public class Ledger extends SQLiteOpenHelper {
     }
 
     private static final String COLS =
-            "_id, ts, cents, channel, merchant, category, kind, suspect, note, in_expense, refund_of";
+            "_id, ts, cents, channel, merchant, category, kind, suspect, note, in_expense, refund_of"
+                    + ", merchant_src";
 
     public Cursor recent(int limit) {
         SQLiteDatabase db = getReadableDatabase();
@@ -649,9 +734,11 @@ public class Ledger extends SQLiteOpenHelper {
         public final boolean inExpense;
         /** 退款行指向的原账 id，0 表示没找到原单 */
         public final long refundOf;
+        /** 商户名从哪来：0 自动解析、1 账单回填、2 用户手改 */
+        public final int merchantSrc;
 
         Row(long id, long ts, int cents, String channel, String merchant, String category,
-            int kind, boolean suspect, String note, boolean inExpense, long refundOf) {
+            int kind, boolean suspect, String note, boolean inExpense, long refundOf, int merchantSrc) {
             this.id = id;
             this.ts = ts;
             this.cents = cents;
@@ -663,6 +750,12 @@ public class Ledger extends SQLiteOpenHelper {
             this.note = note;
             this.inExpense = inExpense;
             this.refundOf = refundOf;
+            this.merchantSrc = merchantSrc;
+        }
+
+        /** 这个名字可不可信：用户打的、账单给的都是可信的，通知里猜出来的不算 */
+        public boolean merchantTrusted() {
+            return merchantSrc == 1 || merchantSrc == 2;
         }
     }
 
@@ -678,7 +771,7 @@ public class Ledger extends SQLiteOpenHelper {
                 String n = Crypto.decrypt(c.getString(8));
                 r = new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
                         m == null ? "已加密" : m, c.getString(5), c.getInt(6),
-                        c.getInt(7) == 1, n, c.getInt(9) == 1, c.getLong(10));
+                        c.getInt(7) == 1, n, c.getInt(9) == 1, c.getLong(10), c.getInt(11));
             }
         } finally {
             c.close();
@@ -1177,7 +1270,8 @@ public class Ledger extends SQLiteOpenHelper {
                 String nt = Crypto.decrypt(c.getString(8));
                 out.add(new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
                         m == null ? "" : m, c.getString(5), c.getInt(6),
-                        c.getInt(7) == 1, nt == null ? "" : nt, c.getInt(9) == 1, c.getLong(10)));
+                        c.getInt(7) == 1, nt == null ? "" : nt, c.getInt(9) == 1,
+                        c.getLong(10), c.getInt(11)));
             }
         } finally {
             c.close();
@@ -1216,6 +1310,9 @@ public class Ledger extends SQLiteOpenHelper {
         v.put("note", r.note == null || r.note.isEmpty() ? null : Crypto.encrypt(r.note));
         v.put("in_expense", r.inExpense ? 1 : 0);
         v.put("refund_of", refundOf);
+        // 商户名的来历要跟着恢复：不恢复的话，用户手改过的名字会退回成「自动解析」，
+        // 下次导入账单就被机器盖掉了
+        v.put("merchant_src", r.merchantSrc);
         // sig 不恢复：它指向的是「某条通知」，换了设备那条通知的上下文已经不存在了，
         // 恢复过来的记录不该再挡住以后真的新通知
         long id = db.insert("txn", null, v);

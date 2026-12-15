@@ -323,7 +323,7 @@ public class MainActivity extends BaseActivity {
         if (suspect) sb.append(" · 疑似重复");
         if (note != null && !note.isEmpty()) sb.append(" · ").append(note);
 
-        m.setText(merchant);
+        m.setText(Rules.merchantLabel(merchant));
         meta.setText(sb.toString());
 
         if (kind == 2) {

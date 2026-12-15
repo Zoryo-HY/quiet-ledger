@@ -75,7 +75,10 @@ public class ImportActivity extends BaseActivity {
                 .append(result.neutral).append(" 笔都跳过了——这个 App 记的是花出去的钱，不是流水。");
         if (result.willMerge > 0) {
             sb.append("\n\n有 ").append(result.willMerge)
-                    .append(" 笔库里已经有了（订单号或金额时间对得上），不会重复记，只是补一条「账单也确认过」。");
+                    .append(" 笔库里已经有了（订单号或金额时间对得上），不会重复记，只是补一条「账单也确认过」。")
+                    .append("\n其中只写着「微信支付」这类渠道名、没认出商户的，会用账单里的真实商户名补上——")
+                    .append("但只有在证据确定（订单号对得上，或同一时间只可能是这一笔）时才补；")
+                    .append("你自己改过的商户名，一律不动。");
         }
         if (result.suspect > 0) {
             sb.append("\n\n另有 ").append(result.suspect)
@@ -173,6 +176,7 @@ public class ImportActivity extends BaseActivity {
                 .setTitle("导入完成")
                 .setMessage("新加了 " + added + " 笔"
                         + (result.willMerge > 0 ? "，另有 " + result.willMerge + " 笔补了来源记录" : "")
+                        + (result.backfilled > 0 ? "，其中 " + result.backfilled + " 笔补上了真实商户名" : "")
                         + "。\n\n账目页的金额和统计已经把它们算进去了。"
                         + "\n" + result.source() + "这段账已记为「已核对」，"
                         + "分析页底部能看到核对到哪天。")

@@ -116,6 +116,31 @@ public final class Rules {
         return s.isEmpty() ? m.trim() : s;
     }
 
+    /** 列表里显示的商户名。认不出来的不硬充商户，直接说「商户未知」 */
+    public static String merchantLabel(String m) {
+        return merchantUnknown(m) ? "商户未知" : m.trim();
+    }
+
+    /**
+     * 这个名字其实是渠道，不是商户。
+     *
+     * <p>微信付款通知经常只写「微信支付」，银行短信只写「中国农业银行」——这两句话里没有商户，
+     * 以前直接把它当商户名记下来，界面上看起来像一家店，统计时也是一家店。
+     * 这是把「不知道」伪装成「知道」，比留白更坏。
+     *
+     * <p>注意这只是**展示层**的判断，库里存的原始名字不动：诊断、去重、回填都还要用它。
+     */
+    public static boolean merchantUnknown(String m) {
+        if (m == null) return true;
+        String s = m.trim();
+        if (s.isEmpty()) return true;
+        // 刻意不用「字数少就算未知」：「京东」「淘宝」「美团」都是两三个字，但它们是真正的商户
+        if (s.contains("支付") || s.contains("银行卡") || s.contains("云闪付")) return true;
+        if (s.contains("消费") || s.contains("转账") || s.contains("付款")) return true;
+        if (s.endsWith("银行")) return true;
+        return s.equals("微信") || s.equals("支付宝") || s.equals("余额宝") || s.equals("零钱通");
+    }
+
     /** 用于「改分类」的选择列表 */
     public static String[] names() {
         String[] a = new String[CATS.size()];
