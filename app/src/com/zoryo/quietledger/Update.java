@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.Log;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -264,31 +265,41 @@ private static void tryAt(final Activity act, final java.util.List<String> urls,
         req.setDestinationInExternalFilesDir(act, null, name);
         req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
         final long id = dm.enqueue(req);
+        Log.i(TAG, "enqueue #" + idx + " id=" + id + " -> " + src);
         if (idx == 0) {
             Toast.makeText(act, "开始下载，完成后会自动弹出安装", Toast.LENGTH_SHORT).show();
         } else {
             Toast.makeText(act, "这个地址不行，换一个继续下", Toast.LENGTH_SHORT).show();
         }
-        poll(act, dm, id, name, 0, () -> {
-            fails.add(label(idx) + "：下载失败或超时");
+        poll(act, dm, id, name, 0, why -> {
+            Log.w(TAG, "fail #" + idx + ": " + why);
+            fails.add(label(idx) + "：" + why);
             dm.remove(id);
             tryAt(act, urls, idx + 1, fails);
         });
     } catch (Exception e) {
+        Log.w(TAG, "enqueue threw #" + idx + ": " + e);
         fails.add(label(idx) + "：" + e.getClass().getSimpleName());
         tryAt(act, urls, idx + 1, fails);
     }
 }
 
+private static final String TAG = "QLUpdate";
+
 private static String label(int idx) {
     return idx == 0 ? "jsDelivr 镜像" : (idx == 1 ? "ghfast 代理" : "GitHub 官方");
 }
 
+/** 一个源没下成时，把原因说清楚：是超时、是系统判失败、还是包本身不对 */
+private interface Fail {
+    void run(String why);
+}
+
 private static void poll(final Activity act, final DownloadManager dm, final long id,
-                         final String name, final int tries, final Runnable onFail) {
+                         final String name, final int tries, final Fail onFail) {
     // 一百多 KB 正常几秒就完。等到 60 秒还没好，多半是连上了但不给数据，别耗着
     if (tries > 75) {
-        onFail.run();
+        onFail.run("等了 60 秒还没下完");
         return;
     }
     new Handler(Looper.getMainLooper()).postDelayed(() -> {
@@ -305,15 +316,23 @@ private static void poll(final Activity act, final DownloadManager dm, final lon
                     if (bad != null) {
                         if (f != null) f.delete();
                         dm.remove(id);
-                        onFail.run();
+                        onFail.run(bad);
                         return;
                     }
                     if (install(act, dm, id)) return;
-                    onFail.run();
+                    onFail.run("下载好了但打不开安装器");
                     return;
                 }
                 if (status == DownloadManager.STATUS_FAILED) {
-                    onFail.run();
+                    // 1001 = 目标文件已存在（老版本就是这么永久卡死的）
+                    // 1006 = 连不上服务器，1007 = HTTP 错误，1008 = 数据不足（下到一半断）
+                    // 1010 = 存储不足，1013 = 无网络，其他见 DownloadManager 文档
+                    int reason = -1;
+                    try {
+                        reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                    } catch (Exception ignored) {
+                    }
+                    onFail.run("系统判失败，错误码 " + reason + hintOf(reason));
                     return;
                 }
             }
@@ -323,6 +342,20 @@ private static void poll(final Activity act, final DownloadManager dm, final lon
         }
         poll(act, dm, id, name, tries + 1, onFail);
     }, 800);
+}
+
+private static String hintOf(int reason) {
+    switch (reason) {
+        case 1001: return "（目标文件已存在）";
+        case 1004: return "（下载地址有问题）";
+        case 1006: return "（连不上服务器）";
+        case 1007: return "（服务器返回错误）";
+        case 1008: return "（数据只下了一半）";
+        case 1009: return "（写不进文件）";
+        case 1010: return "（存储空间不足）";
+        case 1013: return "（没有网络）";
+        default: return "";
+    }
 }
 
 /**
