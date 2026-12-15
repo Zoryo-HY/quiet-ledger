@@ -22,7 +22,7 @@ import java.util.Set;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 9;
+    private static final int DB_VER = 10;
     /**
      * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
      * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
@@ -86,6 +86,7 @@ public class Ledger extends SQLiteOpenHelper {
                 "in_expense INTEGER NOT NULL DEFAULT 1," +
                 "refund_of INTEGER NOT NULL DEFAULT 0," +
                 "merchant_src INTEGER NOT NULL DEFAULT 0," +
+                "category_src INTEGER NOT NULL DEFAULT 0," +
                 "sig TEXT)");
         db.execSQL("CREATE INDEX idx_ts ON txn(ts)");
         db.execSQL("CREATE INDEX idx_dedup ON txn(cents, channel, ts)");
@@ -146,6 +147,12 @@ public class Ledger extends SQLiteOpenHelper {
             // 商户名是从哪来的：0 自动解析（通知/账单新增）、1 账单回填、2 用户手改。
             // 加这一列是为了让「账单回填」不会覆盖用户自己打的名字——那是人写的，机器不该改。
             db.execSQL("ALTER TABLE txn ADD COLUMN merchant_src INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 10) {
+            // 分类单独有自己的来源，和商户名互不牵连。
+            // 只改商户名不代表用户确认了分类，所以不能整笔冻结；反过来也一样。
+            // 0 自动解析、1 账单回填、2 用户手改（2 永不被覆盖）。
+            db.execSQL("ALTER TABLE txn ADD COLUMN category_src INTEGER NOT NULL DEFAULT 0");
         }
     }
 
@@ -396,37 +403,39 @@ public class Ledger extends SQLiteOpenHelper {
      * 但补全比合并危险——合错了多一笔，数得出来；补错了一整个月都不会有人发现。所以规则一路往保守走：
      *
      * <ul>
-     *   <li>用户自己改过的名字（merchant_src=2）永远不动</li>
-     *   <li>账单给的名字也是空的、或是「微信支付」这种渠道名，不写</li>
-     *   <li>当前名字已经是实义商户名（且不是上一轮账单补的），不覆盖</li>
-     *   <li>分类单独判断：只有当前是「其他」才用账单的分类——
-     *       账单的商户名准，不代表它的分类比本地关键词更懂你</li>
+     *   <li>用户自己改过的字段（*_src=2）永远不动，而且两个字段各管各的</li>
+     *   <li>账单给的必须真的更可靠：未知 → 有效可以，有效 → 财付通-某某 不行</li>
+     *   <li>分类只在「其他 → 具体」这一种升级时改，具体 → 其他 不动</li>
      * </ul>
      *
-     * <p>幂等：名字没变就不写。同一份账单导十次，结果和第一次一样。
+     * <p>幂等：没变化就不写。同一份账单导十次，结果和第一次一样。
      */
-    public boolean backfillMerchant(long id, String billMerchant, String billCategory) {
+    public boolean backfillFromBill(long id, String billMerchant, String billCategory) {
         if (id <= 0) return false;
         Row r = row(id);
         if (r == null) return false;
-        if (!Import.needBackfill(r.merchant, r.merchantSrc, billMerchant)) return false;
-
-        String next = billMerchant.trim();
-        String cur = r.merchant == null ? "" : r.merchant.trim();
 
         ContentValues v = new ContentValues();
-        boolean changed = false;
-        if (!next.equals(cur)) {
-            v.put("merchant", Crypto.encrypt(next));
-            changed = true;
+        boolean touched = false;
+
+        // 商户名：人写的永不动，账单名必须真的更可靠
+        if (Import.needBackfill(r.merchant, r.merchantSrc, billMerchant)) {
+            String next = billMerchant.trim();
+            if (!next.equals(r.merchant == null ? "" : r.merchant.trim())) {
+                v.put("merchant", Crypto.encrypt(next));
+                v.put("merchant_src", 1);
+                touched = true;
+            }
         }
-        if (Rules.OTHER.equals(r.category) && billCategory != null
-                && !billCategory.isEmpty() && !Rules.OTHER.equals(billCategory)) {
-            v.put("category", billCategory);
-            changed = true;
+
+        // 分类：独立来源、独立判断。只补名字的时候不该顺手把 category_src 也改了
+        if (Import.needCategoryBackfill(r.category, r.categorySrc, billCategory)) {
+            v.put("category", billCategory.trim());
+            v.put("category_src", 1);
+            touched = true;
         }
-        if (!changed) return false;                               // 幂等的关键：没变化就不写
-        v.put("merchant_src", 1);
+
+        if (!touched) return false;                               // 幂等的关键：没变化就不写
         return getWritableDatabase().update("txn", v, "_id=?",
                 new String[]{String.valueOf(id)}) > 0;
     }
@@ -439,7 +448,10 @@ public class Ledger extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("merchant", Crypto.encrypt(m));
         v.put("merchant_src", 2);
-        if (category != null && !category.isEmpty()) v.put("category", category);
+        if (category != null && !category.isEmpty()) {
+            v.put("category", category);
+            v.put("category_src", 2);
+        }
         getWritableDatabase().update("txn", v, "_id=?", new String[]{String.valueOf(id)});
         if (!Rules.merchantUnknown(m)) remember(m, category);
     }
@@ -627,6 +639,8 @@ public class Ledger extends SQLiteOpenHelper {
         v.put("refund_of", 0);
         // 用户自己打的，最高优先级：以后账单回填不许覆盖
         v.put("merchant_src", 2);
+        // 分类是用户在下拉里选的才算「他定的」，自动猜出来的仍然允许账单以后纠正
+        v.put("category_src", category != null && !category.isEmpty() ? 2 : 0);
         long id = db.insert("txn", null, v);
         if (id <= 0) return 0;
         addSource(db, id, "manual", null, ts);
@@ -644,6 +658,29 @@ public class Ledger extends SQLiteOpenHelper {
     /** 某个订单号对应的那笔，补记一条「账单也确认过」的来源 */
     public void markSeenInBill(long txnId, String orderNo, int batchId, long seenAt) {
         addSource(getWritableDatabase(), txnId, "bill", batchId, orderNo, seenAt);
+    }
+
+    /**
+     * 这笔账已经被哪些账单订单号认领过。
+     *
+     * <p>用来挡一种情况：同一笔通知先后被两份账单匹配上（比如用户又导了一遍上个月的），
+     * 后一份账单不该拿它的商户名去改前一份已经确认过的记录。
+     */
+    public java.util.List<String> orderNosOf(long txnId) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (txnId <= 0) return out;
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT order_no FROM transaction_sources WHERE txn_id=? AND order_no IS NOT NULL",
+                new String[]{String.valueOf(txnId)});
+        try {
+            while (c.moveToNext()) {
+                String s = c.getString(0);
+                if (s != null && !s.isEmpty()) out.add(s);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
     }
 
     /** 某笔账有几个来源，详情页用来说明「这钱是从哪知道的」 */
@@ -703,7 +740,7 @@ public class Ledger extends SQLiteOpenHelper {
 
     private static final String COLS =
             "_id, ts, cents, channel, merchant, category, kind, suspect, note, in_expense, refund_of"
-                    + ", merchant_src";
+                    + ", merchant_src, category_src";
 
     public Cursor recent(int limit) {
         SQLiteDatabase db = getReadableDatabase();
@@ -736,9 +773,12 @@ public class Ledger extends SQLiteOpenHelper {
         public final long refundOf;
         /** 商户名从哪来：0 自动解析、1 账单回填、2 用户手改 */
         public final int merchantSrc;
+        /** 分类从哪来：0 自动解析、1 账单回填、2 用户手改。和商户名互不牵连 */
+        public final int categorySrc;
 
         Row(long id, long ts, int cents, String channel, String merchant, String category,
-            int kind, boolean suspect, String note, boolean inExpense, long refundOf, int merchantSrc) {
+            int kind, boolean suspect, String note, boolean inExpense, long refundOf,
+            int merchantSrc, int categorySrc) {
             this.id = id;
             this.ts = ts;
             this.cents = cents;
@@ -751,11 +791,17 @@ public class Ledger extends SQLiteOpenHelper {
             this.inExpense = inExpense;
             this.refundOf = refundOf;
             this.merchantSrc = merchantSrc;
+            this.categorySrc = categorySrc;
         }
 
         /** 这个名字可不可信：用户打的、账单给的都是可信的，通知里猜出来的不算 */
         public boolean merchantTrusted() {
             return merchantSrc == 1 || merchantSrc == 2;
+        }
+
+        /** 这个分类可不可信，规则同上 */
+        public boolean categoryTrusted() {
+            return categorySrc == 1 || categorySrc == 2;
         }
     }
 
@@ -771,7 +817,7 @@ public class Ledger extends SQLiteOpenHelper {
                 String n = Crypto.decrypt(c.getString(8));
                 r = new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
                         m == null ? "已加密" : m, c.getString(5), c.getInt(6),
-                        c.getInt(7) == 1, n, c.getInt(9) == 1, c.getLong(10), c.getInt(11));
+                        c.getInt(7) == 1, n, c.getInt(9) == 1, c.getLong(10), c.getInt(11), c.getInt(12));
             }
         } finally {
             c.close();
@@ -1228,6 +1274,8 @@ public class Ledger extends SQLiteOpenHelper {
     public void setCategory(long id, String category) {
         ContentValues v = new ContentValues();
         v.put("category", category);
+        // 这是用户自己选的：打上 src=2，以后导入账单不许再改它
+        v.put("category_src", 2);
         getWritableDatabase().update("txn", v, "_id=?", new String[]{String.valueOf(id)});
     }
 
@@ -1271,7 +1319,7 @@ public class Ledger extends SQLiteOpenHelper {
                 out.add(new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
                         m == null ? "" : m, c.getString(5), c.getInt(6),
                         c.getInt(7) == 1, nt == null ? "" : nt, c.getInt(9) == 1,
-                        c.getLong(10), c.getInt(11)));
+                        c.getLong(10), c.getInt(11), c.getInt(12)));
             }
         } finally {
             c.close();
@@ -1313,6 +1361,8 @@ public class Ledger extends SQLiteOpenHelper {
         // 商户名的来历要跟着恢复：不恢复的话，用户手改过的名字会退回成「自动解析」，
         // 下次导入账单就被机器盖掉了
         v.put("merchant_src", r.merchantSrc);
+        // 分类的来源同样要恢复，理由一样
+        v.put("category_src", r.categorySrc);
         // sig 不恢复：它指向的是「某条通知」，换了设备那条通知的上下文已经不存在了，
         // 恢复过来的记录不该再挡住以后真的新通知
         long id = db.insert("txn", null, v);

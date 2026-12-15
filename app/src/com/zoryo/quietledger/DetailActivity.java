@@ -83,6 +83,9 @@ public class DetailActivity extends BaseActivity {
         }
         if (r.merchantSrc == 1 && !unknownName) st.append(" · 商户名来自官方账单");
         if (r.merchantSrc == 2) st.append(" · 商户名是手动写的");
+        // 分类有自己的来源，独立说明——改了名字不等于确认了分类
+        if (r.categorySrc == 1) st.append(" · 分类来自官方账单");
+        if (r.categorySrc == 2) st.append(" · 分类是手动选的");
         if (r.suspect) st.append(" · 疑似跨渠道重复");
         if (r.note != null && !r.note.isEmpty()) st.append(" · 有备注");
         rowStatus.setText(st.toString());

@@ -77,6 +77,7 @@ public final class Backup {
             // 商户名的来历：0 自动解析、1 账单回填、2 用户手改。不带上它，
             // 恢复后账单回填会把用户自己写的名字盖掉
             o.put("ms", r.merchantSrc);
+            o.put("cs", r.categorySrc);
             ra.put(o);
         }
         JSONArray la = new JSONArray();
@@ -186,7 +187,9 @@ public final class Backup {
                         o.optLong("r", 0),
                         // 老备份里没有这个字段，默认 0（自动解析）——宁可标错来源，
                         // 也不要把用户手改过的名字当成可被账单覆盖的
-                        o.optInt("ms", 0)));
+                        o.optInt("ms", 0),
+                        // 同理，分类的来源；老备份默认 0
+                        o.optInt("cs", 0)));
             }
         }
         List<String[]> learned = new ArrayList<>();

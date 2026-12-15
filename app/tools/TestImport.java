@@ -25,6 +25,8 @@ public class TestImport {
         fail += checkBrandOf();
         fail += checkUnknownMerchant();
         fail += checkBackfillRule();
+        fail += checkMerchantQuality();
+        fail += checkCategoryRule();
         System.out.println(fail == 0 ? "\nALL PASS" : "\n" + fail + " FAILED");
         if (fail > 0) System.exit(1);
     }
@@ -100,6 +102,46 @@ public class TestImport {
                 Import.needBackfill("瑞幸咖啡", 1, "瑞幸咖啡"));
         fail += expect("上次补错、这次能纠正", true,
                 Import.needBackfill("瑞幸咖啡", 1, "星巴克"));
+        return fail;
+    }
+
+    /** 商户名质量：只判断「未知」不够，还得挡住「看着像名字其实没信息量」的 */
+    private static int checkMerchantQuality() {
+        System.out.println("=== 商户名质量（三档）===");
+        int fail = 0;
+        fail += expect("未知级", Rules.Q_UNKNOWN, Rules.merchantQuality("微信支付"));
+        fail += expect("低质量：财付通", Rules.Q_WEAK, Rules.merchantQuality("财付通-瑞幸咖啡"));
+        fail += expect("低质量：网络技术", Rules.Q_WEAK, Rules.merchantQuality("某某网络技术有限公司"));
+        fail += expect("低质量：只剩两个字", Rules.Q_WEAK, Rules.merchantQuality("某某有限公司"));
+        fail += expect("有效：真商户", Rules.Q_OK, Rules.merchantQuality("瑞幸咖啡"));
+        fail += expect("有效：带门店", Rules.Q_OK, Rules.merchantQuality("瑞幸咖啡(焦作万达店)"));
+        fail += expect("有效：京东", Rules.Q_OK, Rules.merchantQuality("京东"));
+        fail += expect("有效：淘宝", Rules.Q_OK, Rules.merchantQuality("淘宝"));
+        fail += expect("低质量不覆盖有效名", false,
+                Import.needBackfill("瑞幸咖啡", 0, "财付通-瑞幸咖啡"));
+        fail += expect("有效名可以覆盖未知", true,
+                Import.needBackfill("微信支付", 0, "蜜雪冰城"));
+        return fail;
+    }
+
+    /** 分类独立判断：只认「其他 → 具体」这一种升级 */
+    private static int checkCategoryRule() {
+        System.out.println("=== 分类回填（其他 → 具体 才算升级）===");
+        int fail = 0;
+        fail += expect("其他→餐饮 可以", true,
+                Import.needCategoryBackfill("其他", 0, "吃饭"));
+        fail += expect("餐饮→其他 不行", false,
+                Import.needCategoryBackfill("吃饭", 0, "其他"));
+        fail += expect("餐饮→交通 不动", false,
+                Import.needCategoryBackfill("吃饭", 0, "交通"));
+        fail += expect("用户选的分类不动", false,
+                Import.needCategoryBackfill("其他", 2, "吃饭"));
+        fail += expect("账单分类为空", false,
+                Import.needCategoryBackfill("其他", 0, ""));
+        fail += expect("账单不会知道资金往来", false,
+                Import.needCategoryBackfill("其他", 0, "资金往来"));
+        fail += expect("同值幂等", false,
+                Import.needCategoryBackfill("其他", 0, "其他"));
         return fail;
     }
 

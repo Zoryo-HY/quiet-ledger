@@ -141,6 +141,48 @@ public final class Rules {
         return s.equals("微信") || s.equals("支付宝") || s.equals("余额宝") || s.equals("零钱通");
     }
 
+    /** 商户名质量：0 未知、1 低质量、2 有效。等级高的可以覆盖等级低的 */
+    public static final int Q_UNKNOWN = 0;
+    public static final int Q_WEAK = 1;
+    public static final int Q_OK = 2;
+
+    /**
+     * 这个名字有多可信。
+     *
+     * <p>为什么需要它：v1.8.3 只判断了「是不是未知」，于是账单上的
+     * 「财付通-某某」「××网络技术有限公司」会被当成有效名字，
+     * 反而把原来的「商户未知」换成一个更难看、更没信息量的东西。
+     *
+     * <p>三条边界，都是踩过的坑：
+     * <ul>
+     *   <li>不用「字数少就低质量」——「京东」「淘宝」「美团」是两三个字，但它们是真商户。</li>
+     *   <li>不因为含「有限公司」就判低质量——很多正规商户的注册名就是这样。</li>
+     *   <li>「财付通」是通道，不一定是实际收款的商户。</li>
+     * </ul>
+     *
+     * <p>注意：这个函数**只看字符串**，所以它给不出「高可信」那一级——
+     * 「来自官方账单」是来源属性，由 {@code merchant_src=1} 表达，不在这里重复建模。
+     */
+    public static int merchantQuality(String m) {
+        if (merchantUnknown(m)) return Q_UNKNOWN;
+        String s = m.trim();
+        // 通道/聚合支付/技术服务商：名字看着像公司，其实不是那家店。
+        // 含这些词一律降级，宁可少补一次，也别把「瑞幸咖啡」换成「财付通-瑞幸咖啡」。
+        for (String k : PLATFORM_WORDS) {
+            if (s.contains(k)) return Q_WEAK;
+        }
+        // 去掉公司后缀后只剩一两个字，等于没告诉你去了哪家店
+        String bare = brandOf(s);
+        if (bare.length() <= 2 && s.length() > bare.length()) return Q_WEAK;
+        return Q_OK;
+    }
+
+    /** 看着像名字、其实只是收单通道或技术方 */
+    private static final String[] PLATFORM_WORDS = {
+            "财付通", "支付平台", "网络技术", "信息服务", "信息技术", "电子商务",
+            "聚合支付", "快捷支付", "银联", "收单", "通联", "汇付", "拉卡拉"
+    };
+
     /** 用于「改分类」的选择列表 */
     public static String[] names() {
         String[] a = new String[CATS.size()];

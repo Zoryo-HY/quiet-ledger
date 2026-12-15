@@ -55,6 +55,13 @@ public class ImportActivity extends BaseActivity {
             confirm.setText("没有需要导入的");
         } else {
             confirm.setText(result.willAdd > 0 ? "导入 " + result.willAdd + " 笔" : "只补来源记录");
+            // 分开数：新增了几笔、会改动已有的几笔。用户点之前得知道到底动了什么
+            int fills = result.fills().size();
+            if (fills > 0) {
+                confirm.setText(result.willAdd > 0
+                        ? "导入 " + result.willAdd + " 笔 · 补全 " + fills + " 笔"
+                        : "补全 " + fills + " 笔");
+            }
             confirm.setOnClickListener(v -> doImport());
         }
     }
@@ -75,10 +82,14 @@ public class ImportActivity extends BaseActivity {
                 .append(result.neutral).append(" 笔都跳过了——这个 App 记的是花出去的钱，不是流水。");
         if (result.willMerge > 0) {
             sb.append("\n\n有 ").append(result.willMerge)
-                    .append(" 笔库里已经有了（订单号或金额时间对得上），不会重复记，只是补一条「账单也确认过」。")
-                    .append("\n其中只写着「微信支付」这类渠道名、没认出商户的，会用账单里的真实商户名补上——")
-                    .append("但只有在证据确定（订单号对得上，或同一时间只可能是这一笔）时才补；")
-                    .append("你自己改过的商户名，一律不动。");
+                    .append(" 笔库里已经有了（订单号或金额时间对得上），不会重复记，只是补一条「账单也确认过」。");
+            sb.append("\n\n这次会改动已有账目：商户名 ")
+                    .append(result.fills().size()).append(" 笔")
+                    .append("、分类 ").append(countCatFill()).append(" 笔。")
+                    .append("\n只有证据确定（订单号对得上，或同一时间只可能是这一笔）时才补；")
+                    .append("补的名字必须比原来的更可信——「微信支付」能换成「瑞幸咖啡」，"
+                            + "但「瑞幸咖啡」不会被换成「财付通-瑞幸咖啡」。")
+                    .append("\n你自己改过的商户名和分类，一律不动。");
         }
         if (result.suspect > 0) {
             sb.append("\n\n另有 ").append(result.suspect)
@@ -91,9 +102,20 @@ public class ImportActivity extends BaseActivity {
         return sb.toString();
     }
 
+    /** 这次会顺手改掉多少笔分类。单独数出来，免得和商户名的数字混在一起说不清 */
+    private int countCatFill() {
+        int n = 0;
+        for (Import.Item it : result.items) {
+            if (!it.catTo.isEmpty()) n++;
+        }
+        return n;
+    }
+
     private void buildPreview() {
         LinearLayout box = findViewById(R.id.previewBox);
         List<Import.Item> list = result.changers();
+        // 会改已有账目的排最前面：这些是这次导入真正动了数据的部分，比新增的更值得看一眼
+        list.sort((x, y) -> Boolean.compare(y.hasFill(), x.hasFill()));
         int show = Math.min(list.size(), 40);
         SimpleDateFormat f = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
 
@@ -112,6 +134,13 @@ public class ImportActivity extends BaseActivity {
             TextView m = new TextView(this);
             String name = it.state == 1 ? it.merchant + "  ·  已存在" : it.merchant;
             if (it.refund) name = it.merchant + "  ·  退款";
+            // 补全预览：旧名 → 新名。这一行是这次导入里唯一会改已有数据的地方，必须写清楚
+            if (!it.fillTo.isEmpty()) {
+                name = (it.fillFrom.isEmpty() ? "无商户名" : it.fillFrom) + " → " + it.fillTo;
+            }
+            if (!it.catTo.isEmpty()) {
+                name += "  ·  分类→" + it.catTo;
+            }
             m.setText(name);
             m.setTextColor(it.state == 1 ? getColor(R.color.ink3) : getColor(R.color.ink));
             m.setTextSize(13);
@@ -177,6 +206,7 @@ public class ImportActivity extends BaseActivity {
                 .setMessage("新加了 " + added + " 笔"
                         + (result.willMerge > 0 ? "，另有 " + result.willMerge + " 笔补了来源记录" : "")
                         + (result.backfilled > 0 ? "，其中 " + result.backfilled + " 笔补上了真实商户名" : "")
+                        + (result.catFilled > 0 ? "、" + result.catFilled + " 笔补上了分类" : "")
                         + "。\n\n账目页的金额和统计已经把它们算进去了。"
                         + "\n" + result.source() + "这段账已记为「已核对」，"
                         + "分析页底部能看到核对到哪天。")

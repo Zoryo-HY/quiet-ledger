@@ -22,9 +22,14 @@ public class Ledger {
         return 1;
     }
 
-    /** 回填商户名。桩里没有库，一律说「没写」 */
-    public boolean backfillMerchant(long id, String billMerchant, String billCategory) {
+    /** 回填商户名/分类。桩里没有库，一律说「没写」 */
+    public boolean backfillFromBill(long id, String billMerchant, String billCategory) {
         return false;
+    }
+
+    /** 这笔被哪些账单订单号认领过。桩里一律空 */
+    public java.util.List<String> orderNosOf(long txnId) {
+        return new java.util.ArrayList<>();
     }
 
     public String merchantById(long id) {
@@ -61,6 +66,9 @@ public class Ledger {
     /** 只声明 commit() 用到的那几个字段，够编译就行 */
     public static class Row {
         public String category = "";
+        public String merchant = "";
+        public int merchantSrc = 0;
+        public int categorySrc = 0;
     }
 
     public Row row(long id) {

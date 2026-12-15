@@ -54,6 +54,23 @@ public final class Import {
          * 或同窗口候选恰好一笔时，才允许回填。
          */
         public boolean existCertain;
+        /**
+         * 回填预览：「微信支付 → 瑞幸咖啡」。只有确定要改时才填，导入确认页据此列明细。
+         * 预览和真正写库用的是同一套规则（{@link #needBackfill}），预览说会改就一定会改。
+         */
+        public String fillFrom = "";
+        public String fillTo = "";
+        /** 分类会不会跟着变，同样只在确定时填 */
+        public String catFrom = "";
+        public String catTo = "";
+
+        /** 这一笔凭什么认为能对上：给预览显示「订单号」或「金额+时间唯一」 */
+        public String certBy = "";
+
+        /** 这一笔身上有没有可展示的补全 */
+        public boolean hasFill() {
+            return !fillTo.isEmpty() || !catTo.isEmpty();
+        }
     }
 
     public static final class Result {
@@ -74,6 +91,8 @@ public final class Import {
         public int badTime;
         /** 这次回填了多少笔的商户名（都是原来只写着「微信支付」的那种） */
         public int backfilled;
+        /** 这次顺手补了多少笔的分类（其他 → 具体类目）。和商户名分开数，免得混在一起说不清 */
+        public int catFilled;
         public long fromTs, toTs;
         public final List<Item> items = new ArrayList<>();
         public String error;
@@ -90,6 +109,15 @@ public final class Import {
             List<Item> out = new ArrayList<>();
             for (Item it : items) {
                 if (it.state == 0 || it.state == 2 || it.state == 1) out.add(it);
+            }
+            return out;
+        }
+
+        /** 只列「会被补字段」的那几笔，导入确认页的明细就取自这里 */
+        public List<Item> fills() {
+            List<Item> out = new ArrayList<>();
+            for (Item it : items) {
+                if (it.state == 1 && it.hasFill()) out.add(it);
             }
             return out;
         }
@@ -236,6 +264,8 @@ public final class Import {
                 it.existId = byOrder;
                 it.existCertain = true;          // 订单号唯一，回填商户名不需要再犹豫
                 it.why = "这笔已经在了（订单号对得上）";
+                it.certBy = "订单号";
+                preview(db, it);
                 r.willMerge++;
                 continue;
             }
@@ -249,6 +279,8 @@ public final class Import {
                 it.existCertain = db.idNearCount(it.cents,
                         it.ts - 5 * 60 * 1000L, it.ts + 5 * 60 * 1000L) == 1;
                 it.why = "库里已经有一笔金额时间都对得上的";
+                it.certBy = "金额+时间（同窗口唯一）";
+                preview(db, it);
                 r.willMerge++;
                 continue;
             }
@@ -264,6 +296,32 @@ public final class Import {
             }
             it.state = 0;
             r.willAdd++;
+        }
+    }
+
+    /**
+     * 算一遍「这笔会被补成什么」，只往 Item 上写预览，不动数据库。
+     *
+     * <p>和 {@link #commit} 用的是同一对规则函数，所以预览说会改、提交后就一定改，
+     * 不会出现「预览说补了、实际没补」的错位。
+     */
+    private static void preview(Ledger db, Item it) {
+        if (!it.existCertain) return;
+        Ledger.Row cur = db.row(it.existId);
+        if (cur == null) return;
+
+        // 硬性排除：这笔已经被**另一个**账单订单号认领过，说明它对上的是另一份账单。
+        // 再拿这份的商户名去改，等于用后面的账改前面的账。
+        java.util.List<String> claimed = db.orderNosOf(it.existId);
+        if (!claimed.isEmpty() && (it.orderNo == null || !claimed.contains(it.orderNo))) return;
+
+        if (needBackfill(cur.merchant, cur.merchantSrc, it.merchant)) {
+            it.fillFrom = cur.merchant == null ? "" : cur.merchant;
+            it.fillTo = it.merchant.trim();
+        }
+        if (needCategoryBackfill(cur.category, cur.categorySrc, it.category)) {
+            it.catFrom = cur.category;
+            it.catTo = it.category.trim();
         }
     }
 
@@ -294,7 +352,7 @@ public final class Import {
      * 要不要用账单里的商户名补这一笔。
      *
      * <p>这条规则是 v1.8.3 的核心，所以单独拎出来做成纯函数——它能被桌面测试直接覆盖，
-     * 不用起 SQLite。所有「该不该覆盖」的判断只有这一份，{@link Ledger#backfillMerchant} 也调它。
+     * 不用起 SQLite。所有「该不该覆盖」的判断只有这一份，{@link Ledger#backfillFromBill} 也调它。
      *
      * @param cur     库里现在的商户名
      * @param src     现在名字的来历（0 自动解析、1 账单回填、2 用户手改）
@@ -303,11 +361,35 @@ public final class Import {
     public static boolean needBackfill(String cur, int src, String bill) {
         if (src == 2) return false;                                  // 人写的，机器不动
         String next = bill == null ? "" : bill.trim();
-        if (next.isEmpty() || Rules.merchantUnknown(next)) return false;   // 账单也没有真名
         String now = cur == null ? "" : cur.trim();
-        // 现在已经是可信的实义名，就别动；只有「未知」或「上次也是账单补的」才继续
-        if (!Rules.merchantUnknown(now) && src != 1) return false;
-        return !next.equals(now);                                    // 没变化＝不写，幂等
+        if (next.equals(now)) return false;                           // 没变化＝不写，幂等
+
+        // 光看「是不是未知」不够：账单里也有「财付通-某某」这种看着像名字、其实没信息量的。
+        // 换成更没用的名字，比不改更糟，所以要求新名字真的比旧名字更可靠。
+        int nq = Rules.merchantQuality(next);
+        if (nq < Rules.Q_OK) return false;
+        int cq = Rules.merchantQuality(now);
+        if (nq > cq) return true;
+        // 同等级时只允许一个例外：上次也是账单补的（src=1）。
+        // 那是同一权威来源的更新——v1.8.3 补错过一次，后面导入的账单要能把它纠正过来。
+        return src == 1 && nq == cq;
+    }
+
+    /**
+     * 要不要用账单里的分类补这一笔。
+     *
+     * <p>和商户名分开判断：只改商户名不代表用户确认了分类，反之亦然。
+     * 分类只认一种升级——从「其他」变成具体类目。具体→其他（信息变少）、
+     * 具体→具体（两个都对，没必要动）都不碰。
+     */
+    public static boolean needCategoryBackfill(String cur, int src, String bill) {
+        if (src == 2) return false;                                  // 人选的，机器不动
+        String next = bill == null ? "" : bill.trim();
+        if (next.isEmpty()) return false;
+        if (Rules.TRANSFER.equals(next)) return false;                // 账单不会知道这是资金往来
+        String now = cur == null ? "" : cur.trim();
+        if (next.equals(now)) return false;
+        return Rules.OTHER.equals(now) && !Rules.OTHER.equals(next);
     }
 
     /** 第三步：按用户确认的结果写库 */
@@ -320,10 +402,11 @@ public final class Import {
                 if (it.orderNo != null && !it.orderNo.isEmpty()) {
                     db.markSeenInBill(it.existId, it.orderNo, batchId, it.ts);
                 }
-                // 顺带把商户名补全：通知只留了「微信支付」，账单里才有「瑞幸咖啡」。
+                // 顺带把商户名/分类补全：通知只留了「微信支付」，账单里才有「瑞幸咖啡」。
                 // 只有证据确定（订单号命中，或同窗口唯一候选）才动，宁少不补错。
-                if (it.existCertain && db.backfillMerchant(it.existId, it.merchant, it.category)) {
-                    r.backfilled++;
+                if (it.existCertain && it.hasFill() && db.backfillFromBill(it.existId, it.merchant, it.category)) {
+                    if (!it.fillTo.isEmpty()) r.backfilled++;
+                    if (!it.catTo.isEmpty()) r.catFilled++;
                 }
                 continue;
             }
