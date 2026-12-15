@@ -19,8 +19,9 @@ import java.util.Locale;
 public class CategoryActivity extends BaseActivity {
 
     private TextView monthLabel, total, subtitle, prevMonth, nextMonth, compareText;
+    private TextView deltaBig, deltaUnit, coverageText;
     private DayChart chart;
-    private LinearLayout catList, merchantList;
+    private LinearLayout catList, merchantList, habitCard, weekdayBox, periodBox, smallCard, smallList;
     private int monthOffset;
     private long from, to;
 
@@ -35,9 +36,17 @@ public class CategoryActivity extends BaseActivity {
         prevMonth = findViewById(R.id.prevMonth);
         nextMonth = findViewById(R.id.nextMonth);
         compareText = findViewById(R.id.compareText);
+        deltaBig = findViewById(R.id.deltaBig);
+        deltaUnit = findViewById(R.id.deltaUnit);
+        coverageText = findViewById(R.id.coverageText);
         chart = findViewById(R.id.chart);
         catList = findViewById(R.id.catList);
         merchantList = findViewById(R.id.merchantList);
+        habitCard = findViewById(R.id.habitCard);
+        weekdayBox = findViewById(R.id.weekdayBox);
+        periodBox = findViewById(R.id.periodBox);
+        smallCard = findViewById(R.id.smallCard);
+        smallList = findViewById(R.id.smallList);
 
         findViewById(R.id.back).setOnClickListener(v -> finish());
         findViewById(R.id.tabLedger).setOnClickListener(v -> finish());
@@ -83,9 +92,12 @@ public class CategoryActivity extends BaseActivity {
         List<Ledger.Stat> stats = db.stats(from, to);
         long sum = 0;
         int count = 0;
+        // 占比的分母只用正数分类：被退款冲成负数的分类，算进去会让所有百分比一起膨胀
+        long posSum = 0;
         for (Ledger.Stat s : stats) {
             sum += s.cents;
             count += s.count;
+            if (s.cents > 0) posSum += s.cents;
         }
 
         total.setText(MainActivity.money(sum));
@@ -103,23 +115,42 @@ public class CategoryActivity extends BaseActivity {
         }
         chart.setData(daily, todayIdx);
 
-        // 和上月比
-        long prevSum = db.sumCents(Range.start(monthOffset - 1), Range.end(monthOffset - 1));
-        compareText.setText(compareText(prevSum, sum, label));
+        // 本月只算到今天的日均，否则月初那几天会被整月天数摊薄，看着像「这个月特别省」
+        int elapsed = monthOffset == 0
+                ? Math.min(days, Calendar.getInstance().get(Calendar.DAY_OF_MONTH))
+                : days;
+
+        // 和上月比：本月只比到同一个时点，理由同上
+        long prevFrom = Range.start(monthOffset - 1);
+        long prevTo = monthOffset == 0
+                ? Math.min(prevFrom + Math.max(0, Math.min(System.currentTimeMillis(), to) - from),
+                Range.end(monthOffset - 1))
+                : Range.end(monthOffset - 1);
+        long prevSum = db.sumCents(prevFrom, prevTo);
+        List<Ledger.Delta> deltas = db.categoryDelta(from, to, prevFrom, prevTo);
+        showDelta(sum, prevSum, deltas);
+
+        String cov = coverageText(db);
+        coverageText.setText(cov);
 
         if (count == 0) {
             subtitle.setText(label + "还没有记录");
             addHint(catList, "等消费通知进来，这里会长出分类排行。");
             addHint(merchantList, "还没有可排的商户。");
+            habitCard.setVisibility(View.GONE);
+            smallCard.setVisibility(View.GONE);
             return;
         }
 
-        long avg = sum / Math.max(1, days);
+        long avg = sum / Math.max(1, elapsed);
         subtitle.setText(count + " 笔 · 日均 " + MainActivity.money(avg));
 
         for (int i = 0; i < stats.size(); i++) {
-            addCatRow(stats.get(i), sum, i == 0);
+            addCatRow(stats.get(i), posSum, i == 0, deltaOf(deltas, stats.get(i).category));
         }
+
+        showHabit(db);
+        showSmall(db);
 
         List<Ledger.MerchantStat> tops = db.merchantsOf(null, from, to, 5);
         for (int i = 0; i < tops.size(); i++) {
@@ -128,24 +159,186 @@ public class CategoryActivity extends BaseActivity {
         if (tops.isEmpty()) addHint(merchantList, "还没有可排的商户。");
     }
 
-    private String compareText(long prev, long cur, String label) {
-        if (prev <= 0) {
-            return label + " ¥" + MainActivity.money(cur) + "。上月还没有记录，这个月是第一份。";
+    private static Ledger.Delta deltaOf(List<Ledger.Delta> list, String category) {
+        for (Ledger.Delta d : list) {
+            if (d.category.equals(category)) return d;
         }
-        long diff = cur - prev;
-        double pct = diff * 100.0 / prev;
-        String arrow = diff >= 0 ? "多花" : "少花";
-        return "上月 ¥" + MainActivity.money(prev)
-                + "\n" + label + " ¥" + MainActivity.money(cur)
-                + "\n" + arrow + " ¥" + MainActivity.money(Math.abs(diff))
-                + String.format(Locale.CHINA, "（%+.1f%%）", pct);
+        return null;
     }
 
-    private void addCatRow(final Ledger.Stat s, long sum, boolean top) {
+    /**
+     * 「多花了多少、因为什么」。
+     * 大字只放百分比，归因放在下面一行：变化最大的一两个分类。
+     */
+    private void showDelta(long sum, long prev, List<Ledger.Delta> deltas) {
+        String when = monthOffset == 0 ? "较上月同期" : "较上月";
+        if (prev <= 0) {
+            deltaBig.setText("—");
+            deltaUnit.setText(monthOffset == 0 ? "上月同期还没有记录" : "上月还没有记录");
+            compareText.setText("上个月没有账，这份没有办法比较。等用过一个月，这里就会有变化可看。");
+            return;
+        }
+
+        long diff = sum - prev;
+        double pct = diff * 100.0 / prev;
+        if (Math.abs(pct) < 0.5) {
+            deltaBig.setText("持平");
+            deltaUnit.setText(when);
+        } else {
+            deltaBig.setText(String.format(Locale.CHINA, "%s%.1f%%", diff > 0 ? "+" : "−", Math.abs(pct)));
+            deltaUnit.setText(when + " · " + (diff > 0 ? "多花" : "少花")
+                    + " ¥" + MainActivity.money(Math.abs(diff)));
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("上月 ¥").append(MainActivity.money(prev))
+                .append(" → 这个月 ¥").append(MainActivity.money(sum));
+
+        int shown = 0;
+        for (Ledger.Delta d : deltas) {
+            if (d.diff() == 0) continue;
+            if (shown == 0) sb.append("\n主要变化：");
+            if (shown > 0) sb.append("、");
+            sb.append(d.category).append(' ')
+                    .append(d.diff() > 0 ? "+" : "−").append("¥")
+                    .append(MainActivity.money(Math.abs(d.diff())));
+            shown++;
+            if (shown >= 2) break;
+        }
+        if (shown == 0) sb.append("\n各类都没怎么变。");
+        compareText.setText(sb.toString());
+    }
+
+    /** 工作日 / 周末、一天四个时段。只说明事实，不评价 */
+    private void showHabit(Ledger db) {
+        long[] w = db.weekdaySplit(from, to);
+        long[] p = db.periodSplit(from, to);
+        boolean any = w[0] != 0 || w[1] != 0 || p[0] != 0 || p[1] != 0 || p[2] != 0 || p[3] != 0;
+        if (!any) {
+            habitCard.setVisibility(View.GONE);
+            return;
+        }
+        habitCard.setVisibility(View.VISIBLE);
+
+        weekdayBox.removeAllViews();
+        // 笔数多的那边才是「平时」，用它当分母；两边都是 0 就不比
+        if (w[2] > 0 && w[3] > 0) {
+            long a = w[0] / w[2];
+            long b = w[1] / w[3];
+            addHabitLine("工作日", a, a >= b, false);
+            addHabitLine("周末", b, b > a, false);
+        } else if (w[2] > 0) {
+            addHabitLine("工作日", w[0] / w[2], true, false);
+        } else if (w[3] > 0) {
+            addHabitLine("周末", w[1] / w[3], true, false);
+        }
+
+        periodBox.removeAllViews();
+        String[] names = {"凌晨", "上午", "下午", "晚上"};
+        long pmax = 0;
+        for (long v : p) pmax = Math.max(pmax, v);
+        for (int i = 0; i < p.length; i++) {
+            // 某一段只有退款、净额是负的，跳过——显示「¥-20.00」不如不显示
+            if (p[i] <= 0) continue;
+            addHabitLine(names[i], p[i], p[i] == pmax, true);
+        }
+    }
+
+    private void addHabitLine(String name, long cents, boolean top, boolean toPeriod) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+
+        TextView n = new TextView(this);
+        n.setText(name);
+        n.setTextSize(12f);
+        n.setTextColor(getColor(R.color.ink2));
+        n.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(n);
+
+        TextView v = new TextView(this);
+        v.setText("¥" + MainActivity.money(cents));
+        v.setTextSize(12f);
+        v.setTextColor(getColor(top ? R.color.gold : R.color.ink2));
+        row.addView(v);
+
+        (toPeriod ? periodBox : weekdayBox).addView(row);
+    }
+
+    /** 一笔没多少钱但去了很多次的商户 */
+    private void showSmall(Ledger db) {
+        // 均价 50 元以内、一个月去 3 次以上
+        List<Ledger.FreqStat> list = db.frequentSmall(from, to, 5000, 3, 5);
+        smallList.removeAllViews();
+        if (list.isEmpty()) {
+            smallCard.setVisibility(View.GONE);
+            return;
+        }
+        smallCard.setVisibility(View.VISIBLE);
+        int i = 0;
+        for (Ledger.FreqStat f : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+
+            LinearLayout left = new LinearLayout(this);
+            left.setOrientation(LinearLayout.VERTICAL);
+            left.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView name = new TextView(this);
+            name.setText(f.name);
+            name.setTextSize(12f);
+            name.setTextColor(getColor(R.color.ink));
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            left.addView(name);
+
+            TextView meta = new TextView(this);
+            meta.setText(f.count + " 笔 · 均 ¥" + MainActivity.money(f.avg()));
+            meta.setTextSize(10f);
+            meta.setTextColor(getColor(R.color.ink3));
+            meta.setPadding(0, dp(3), 0, 0);
+            left.addView(meta);
+
+            row.addView(left);
+
+            TextView num = new TextView(this);
+            num.setText(MainActivity.money(f.cents));
+            num.setTextSize(12f);
+            num.setTextColor(getColor(i == 0 ? R.color.gold : R.color.ink2));
+            row.addView(num);
+
+            smallList.addView(row);
+        }
+    }
+
+    /**
+     * 数据完整度。给状态，不给百分比——我们不知道用户实际花了几笔，
+     * 任何精确到个位的「覆盖率」都是编的。
+     */
+    private String coverageText(Ledger db) {
+        int cov = db.coverage(from, to);
+        int bill = db.billBackedCount(from, to);
+        if (cov == 2) {
+            return "这份统计里有 " + bill + " 笔来自平台官方账单，其余来自付款通知。\n"
+                    + "账单覆盖到的地方，金额是平台自己的流水，比通知准。";
+        }
+        if (cov == 1) {
+            return "这份统计全部来自付款通知，还没有用官方账单校准过。\n"
+                    + "微信前台扫码、花呗白条这类不弹通知的支出不会出现在这里，"
+                    + "导一次账单可以补上。";
+        }
+        return "这个月还没有可统计的记录。";
+    }
+
+    private void addCatRow(final Ledger.Stat s, long sum, boolean top, Ledger.Delta delta) {
         View row = LayoutInflater.from(this).inflate(R.layout.item_cat, catList, false);
         TextView name = row.findViewById(R.id.name);
         TextView amount = row.findViewById(R.id.amount);
         TextView pctv = row.findViewById(R.id.pct);
+        TextView deltaView = row.findViewById(R.id.delta);
         View fill = row.findViewById(R.id.fill);
         View rest = row.findViewById(R.id.rest);
 
@@ -155,6 +348,14 @@ public class CategoryActivity extends BaseActivity {
         // 全额退完的分类金额会是 0 或负数，比例条按绝对值画，否则条会反向或者消失
         long mag = Math.abs(s.cents);
         pctv.setText(pct(mag, sum));
+
+        if (delta != null && delta.diff() != 0) {
+            String what = delta.diff() > 0 ? "比上月多" : "比上月少";
+            deltaView.setText(what + " ¥" + MainActivity.money(Math.abs(delta.diff())));
+            deltaView.setVisibility(View.VISIBLE);
+        } else {
+            deltaView.setVisibility(View.GONE);
+        }
 
         fill.setBackgroundResource(top ? R.drawable.ql_bar_gold : R.drawable.ql_bar_fill);
         int w = Math.max(8, (int) Math.round(mag * 1000.0 / Math.max(1, sum)));

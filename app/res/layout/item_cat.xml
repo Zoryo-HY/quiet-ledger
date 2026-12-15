@@ -43,6 +43,18 @@
             android:gravity="end" />
     </LinearLayout>
 
+    <!-- 和上月比这一类的变化，没变化就不显示 -->
+    <TextView
+        android:id="@+id/delta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text=""
+        android:textColor="@color/ink3"
+        android:textSize="10sp"
+        android:fontFeatureSettings="tnum"
+        android:layout_marginTop="3dp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="2dp"

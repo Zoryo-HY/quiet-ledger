@@ -13,6 +13,7 @@ import android.widget.TextView;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -22,7 +23,8 @@ import java.util.Locale;
 public class MainActivity extends BaseActivity {
 
     private TextView monthLabel, total, subtitle, todayTotal, monthCount, statusChip, prevMonth, nextMonth;
-    private LinearLayout list, warnBanner;
+    private TextView compareLine, structText;
+    private LinearLayout list, warnBanner, structCard, structBar;
     /** 0 是本月，-1 是上月 */
     private int monthOffset;
 
@@ -45,6 +47,10 @@ public class MainActivity extends BaseActivity {
         statusChip = findViewById(R.id.statusChip);
         list = findViewById(R.id.list);
         warnBanner = findViewById(R.id.warnBanner);
+        compareLine = findViewById(R.id.compareLine);
+        structCard = findViewById(R.id.structCard);
+        structBar = findViewById(R.id.structBar);
+        structText = findViewById(R.id.structText);
 
         monthOffset = prefs().getInt("month_offset", 0);
         if (monthOffset > 0) monthOffset = 0;
@@ -143,6 +149,9 @@ public class MainActivity extends BaseActivity {
             subtitle.setText(label + " " + count + " 笔 · 自动记录");
         }
 
+        showCompare(db, sum, count);
+        showStructure(db, from, to, sum, count);
+
         list.removeAllViews();
         Cursor cur = db.recentInRange(from, to, 400);
         int rows = 0;
@@ -177,6 +186,102 @@ public class MainActivity extends BaseActivity {
         if (rows == 0) {
             addEmpty();
         }
+    }
+
+    /**
+     * 和上个月同一个时点比。
+     * 本月只比到今天——拿半个月的账去比上个月整月，得出来的「下降了」是假的。
+     */
+    private void showCompare(Ledger db, long sum, int count) {
+        compareLine.setVisibility(View.GONE);
+        if (count == 0) return;
+
+        long from = Range.start(monthOffset);
+        long to = Range.end(monthOffset);
+        long now = System.currentTimeMillis();
+        long curTo = monthOffset == 0 ? Math.min(now, to) : to;
+        long prevFrom = Range.start(monthOffset - 1);
+        long prevTo = monthOffset == 0
+                ? Math.min(prevFrom + Math.max(0, curTo - from), Range.end(monthOffset - 1))
+                : Range.end(monthOffset - 1);
+
+        long prev = db.sumCents(prevFrom, prevTo);
+        String when = monthOffset == 0 ? "上月同期" : "上月";
+        if (prev <= 0) {
+            compareLine.setText(when + "还没有记录，这份没法比。");
+            compareLine.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        long diff = sum - prev;
+        double pct = diff * 100.0 / prev;
+        if (Math.abs(pct) < 0.5) {
+            compareLine.setText("和" + when + "基本持平");
+        } else {
+            compareLine.setText(String.format(Locale.CHINA, "比%s%s %.1f%%，%s ¥%s",
+                    when, diff > 0 ? "多花" : "少花", Math.abs(pct),
+                    diff > 0 ? "多" : "少", money(Math.abs(diff))));
+        }
+        compareLine.setVisibility(View.VISIBLE);
+    }
+
+    /** 消费结构：一条横条 + 前四类的占比。横条比六个百分号好读 */
+    private void showStructure(Ledger db, long from, long to, long sum, int count) {
+        structBar.removeAllViews();
+        if (count == 0 || sum <= 0) {
+            structCard.setVisibility(View.GONE);
+            return;
+        }
+
+        List<Ledger.Stat> stats = db.stats(from, to);
+        long pos = 0;
+        for (Ledger.Stat s : stats) {
+            // 被退款冲成负数或零的分类不参与画条，画出来是负宽度
+            if (s.cents > 0) pos += s.cents;
+        }
+        if (pos <= 0) {
+            structCard.setVisibility(View.GONE);
+            return;
+        }
+        structCard.setVisibility(View.VISIBLE);
+
+        StringBuilder sb = new StringBuilder();
+        long top = 0;
+        int n = 0;
+        for (Ledger.Stat s : stats) {
+            if (s.cents <= 0) continue;
+            if (n >= 4) break;
+            addSegment(s.cents, pos, n);
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(s.category).append(' ').append(pct(s.cents, pos));
+            top += s.cents;
+            n++;
+        }
+        long rest = pos - top;
+        if (rest > 0) {
+            addSegment(rest, pos, 4);
+            sb.append(" · 其余 ").append(pct(rest, pos));
+        }
+        structText.setText(sb.toString());
+    }
+
+    private void addSegment(long part, long whole, int order) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Math.max(1, (int) Math.round(part * 1000.0 / whole))));
+        if (order == 0) {
+            v.setBackgroundColor(getColor(R.color.gold));
+        } else {
+            v.setBackgroundColor(getColor(R.color.ink2));
+            v.setAlpha(order == 1 ? 0.62f : order == 2 ? 0.40f : order == 3 ? 0.24f : 0.13f);
+        }
+        structBar.addView(v);
+    }
+
+    private static String pct(long part, long whole) {
+        if (whole <= 0) return "0%";
+        return String.format(Locale.CHINA, "%.1f%%", part * 100.0 / whole);
     }
 
     private void addDayHeader(String day, long ts) {

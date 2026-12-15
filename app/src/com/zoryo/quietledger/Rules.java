@@ -102,6 +102,20 @@ public final class Rules {
         return CATS;
     }
 
+    /**
+     * 商户归一：把「星巴克(万达店)」「星巴克（郑州二七店）」「星巴克有限公司」算成同一家。
+     * 只做两件事——砍掉括号里的门店信息、砍掉结尾的公司后缀。不敢再狠：
+     * 「京东-自营」「京东-超市」这种一砍就成一家，会把两个类目的账混到一起。
+     */
+    public static String brandOf(String m) {
+        if (m == null) return "";
+        String s = m.trim();
+        s = s.replaceAll("[（(][^）)]{0,24}[）)]", "");
+        s = s.replaceAll("(有限责任公司|股份有限公司|有限公司|分公司|分店|门店)$", "");
+        s = s.replaceAll("\\s+", "");
+        return s.isEmpty() ? m.trim() : s;
+    }
+
     /** 用于「改分类」的选择列表 */
     public static String[] names() {
         String[] a = new String[CATS.size()];

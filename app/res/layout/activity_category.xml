@@ -50,7 +50,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="统计"
+                    android:text="分析"
                     android:textColor="@color/ink3"
                     android:textSize="11sp"
                     android:letterSpacing="0.2" />
@@ -168,6 +168,65 @@
                     android:layout_marginTop="14dp" />
             </LinearLayout>
 
+            <!-- 本月变化：先回答「比上月多花了没有、因为什么」 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/ql_card"
+                android:padding="16dp"
+                android:layout_marginTop="24dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="本月变化"
+                    android:textColor="@color/ink3"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.16" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="bottom"
+                    android:layout_marginTop="11dp">
+
+                    <TextView
+                        android:id="@+id/deltaBig"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="—"
+                        android:textColor="@color/ink"
+                        android:textSize="30sp"
+                        android:textStyle="bold"
+                        android:letterSpacing="-0.02"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false" />
+
+                    <TextView
+                        android:id="@+id/deltaUnit"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_height="wrap_content"
+                        android:text=""
+                        android:textColor="@color/ink3"
+                        android:textSize="11sp"
+                        android:paddingLeft="9dp"
+                        android:paddingBottom="4dp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/compareText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textColor="@color/ink2"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="5dp"
+                    android:layout_marginTop="10dp" />
+            </LinearLayout>
+
             <!-- 分类排行 -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -194,6 +253,73 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:layout_marginTop="8dp" />
+            </LinearLayout>
+
+            <!-- 消费习惯：什么时候花 -->
+            <LinearLayout
+                android:id="@+id/habitCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/ql_card"
+                android:padding="16dp"
+                android:layout_marginTop="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="什么时候花"
+                    android:textColor="@color/ink3"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.16" />
+
+                <LinearLayout
+                    android:id="@+id/weekdayBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginTop="12dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginBottom="4dp" />
+
+                <LinearLayout
+                    android:id="@+id/periodBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- 小额高频 -->
+            <LinearLayout
+                android:id="@+id/smallCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/ql_card"
+                android:padding="16dp"
+                android:layout_marginTop="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="一笔没多少钱，加起来不少"
+                    android:textColor="@color/ink3"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.16" />
+
+                <LinearLayout
+                    android:id="@+id/smallList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginTop="10dp" />
             </LinearLayout>
 
             <!-- 商户排行 -->
@@ -224,33 +350,16 @@
                     android:layout_marginTop="10dp" />
             </LinearLayout>
 
-            <!-- 与上月对比 -->
-            <LinearLayout
+            <!-- 数据完整度：不编百分比，只说这份数据是怎么来的 -->
+            <TextView
+                android:id="@+id/coverageText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:background="@drawable/ql_card"
-                android:padding="16dp"
-                android:layout_marginTop="12dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="和上月比"
-                    android:textColor="@color/ink3"
-                    android:textSize="10sp"
-                    android:letterSpacing="0.16" />
-
-                <TextView
-                    android:id="@+id/compareText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text=""
-                    android:textColor="@color/ink2"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="5dp"
-                    android:layout_marginTop="8dp" />
-            </LinearLayout>
+                android:text=""
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:lineSpacingExtra="4dp"
+                android:layout_marginTop="18dp" />
         </LinearLayout>
     </ScrollView>
 
@@ -300,7 +409,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="统计"
+                android:text="分析"
                 android:textColor="@color/ink"
                 android:textSize="12sp"
                 android:textStyle="bold"

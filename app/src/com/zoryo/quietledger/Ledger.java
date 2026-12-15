@@ -11,8 +11,10 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 本机数据库。数据只落在应用私有目录里，没有云备份。
@@ -699,6 +701,234 @@ public class Ledger extends SQLiteOpenHelper {
         });
         if (out.size() > limit) out = new ArrayList<>(out.subList(0, limit));
         return out;
+    }
+
+    // ────────── 分析：从「记了多少」转向「花成什么样」 ──────────
+    // 下面这些都只在内存里算。商户名是加密存的，SQL 没法 GROUP BY，只能取出来在 Java 里合并。
+    // 一个月几百条，内存算得过来，也就不必为此改动表结构。
+
+    /** 小额高频里的一个商户 */
+    public static final class FreqStat {
+        public final String name;
+        public final long cents;
+        public final int count;
+
+        FreqStat(String name, long cents, int count) {
+            this.name = name;
+            this.cents = cents;
+            this.count = count;
+        }
+
+        /** 单笔均价，用来判断「一笔没多少钱」 */
+        public long avg() {
+            return count > 0 ? cents / count : 0;
+        }
+    }
+
+    /** 一个分类这个月和上月的差 */
+    public static final class Delta {
+        public final String category;
+        public final long cur;
+        public final long prev;
+
+        Delta(String category, long cur, long prev) {
+            this.category = category;
+            this.cur = cur;
+            this.prev = prev;
+        }
+
+        public long diff() {
+            return cur - prev;
+        }
+    }
+
+    /**
+     * 工作日和周末各花了多少：{工作日金额, 周末金额, 工作日笔数, 周末笔数}。
+     * 周末按周六周日算，没有调休概念——调休那几天会把结论带偏一点，认了。
+     */
+    public long[] weekdaySplit(long fromTs, long toTs) {
+        long[] out = new long[4];
+        Calendar cal = Calendar.getInstance();
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT ts, cents, kind FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        try {
+            while (c.moveToNext()) {
+                cal.setTimeInMillis(c.getLong(0));
+                int dow = cal.get(Calendar.DAY_OF_WEEK);
+                boolean weekend = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY;
+                int k = weekend ? 1 : 0;
+                // 退款是钱回来，把这个时段的支出往下压
+                out[k] += c.getInt(2) == 2 ? -c.getLong(1) : c.getLong(1);
+                if (c.getInt(2) != 2) out[k + 2]++;
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** 一天切成四段：凌晨 0–6 / 上午 6–11 / 下午 11–17 / 晚上 17–24。返回各段金额 */
+    public long[] periodSplit(long fromTs, long toTs) {
+        long[] out = new long[4];
+        Calendar cal = Calendar.getInstance();
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT ts, cents, kind FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        try {
+            while (c.moveToNext()) {
+                cal.setTimeInMillis(c.getLong(0));
+                int h = cal.get(Calendar.HOUR_OF_DAY);
+                int idx = h < 6 ? 0 : h < 11 ? 1 : h < 17 ? 2 : 3;
+                out[idx] += c.getInt(2) == 2 ? -c.getLong(1) : c.getLong(1);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /**
+     * 高频小额：同一个月里去了很多次、但每笔都不大的商户。
+     * 「小额」按均价判断而不是每笔，因为同一家店有时会连着刷两笔，卡死单笔会把它们全筛掉。
+     */
+    public List<FreqStat> frequentSmall(long fromTs, long toTs, int maxAvgCents, int minCount, int limit) {
+        Map<String, long[]> sum = new HashMap<>();
+        Map<String, Integer> cnt = new HashMap<>();
+        Map<String, String> disp = new HashMap<>();
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT merchant, cents FROM txn WHERE in_expense=1 AND kind<>2 AND ts>=? AND ts<?",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        try {
+            while (c.moveToNext()) {
+                String raw = Crypto.decrypt(c.getString(0));
+                if (raw == null || raw.isEmpty()) continue;
+                // 同一家店的不同门店合并着算，否则「美团外卖-肯德基」一个月刷二十次也凑不出一行
+                String key = Rules.brandOf(raw);
+                String old = disp.get(key);
+                if (old == null || raw.length() < old.length()) disp.put(key, raw);
+                long[] v = sum.get(key);
+                if (v == null) {
+                    sum.put(key, new long[]{c.getLong(1)});
+                    cnt.put(key, 1);
+                } else {
+                    v[0] += c.getLong(1);
+                    cnt.put(key, cnt.get(key) + 1);
+                }
+            }
+        } finally {
+            c.close();
+        }
+        List<FreqStat> out = new ArrayList<>();
+        for (Map.Entry<String, long[]> e : sum.entrySet()) {
+            int n = cnt.get(e.getKey());
+            long total = e.getValue()[0];
+            if (n < minCount) continue;
+            if (total / n > maxAvgCents) continue;
+            String name = disp.get(e.getKey());
+            out.add(new FreqStat(name == null ? e.getKey() : name, total, n));
+        }
+        Collections.sort(out, new Comparator<FreqStat>() {
+            @Override
+            public int compare(FreqStat a, FreqStat b) {
+                if (b.cents != a.cents) return Long.compare(b.cents, a.cents);
+                return Integer.compare(b.count, a.count);
+            }
+        });
+        if (out.size() > limit) out = new ArrayList<>(out.subList(0, limit));
+        return out;
+    }
+
+    /**
+     * 分类环比：这个区间和上一个区间比，哪些分类变了、变了多少。
+     * 只返回有变化的，按变化幅度从大到小——用来回答「这个月为什么多花了」。
+     */
+    public List<Delta> categoryDelta(long curFrom, long curTo, long prevFrom, long prevTo) {
+        Map<String, long[]> cur = new HashMap<>();
+        Map<String, long[]> prev = new HashMap<>();
+        collectByCategory(cur, curFrom, curTo);
+        collectByCategory(prev, prevFrom, prevTo);
+
+        Set<String> keys = new LinkedHashSet<>(cur.keySet());
+        keys.addAll(prev.keySet());
+
+        List<Delta> out = new ArrayList<>();
+        for (String k : keys) {
+            long a = cur.containsKey(k) ? cur.get(k)[0] : 0;
+            long b = prev.containsKey(k) ? prev.get(k)[0] : 0;
+            if (a == b) continue;
+            out.add(new Delta(k, a, b));
+        }
+        Collections.sort(out, new Comparator<Delta>() {
+            @Override
+            public int compare(Delta x, Delta y) {
+                return Long.compare(Math.abs(y.diff()), Math.abs(x.diff()));
+            }
+        });
+        return out;
+    }
+
+    private void collectByCategory(Map<String, long[]> into, long fromTs, long toTs) {
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT category, SUM(CASE WHEN kind=2 THEN -cents ELSE cents END) FROM txn"
+                        + " WHERE in_expense=1 AND ts>=? AND ts<? GROUP BY category",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        try {
+            while (c.moveToNext()) {
+                String cat = c.getString(0);
+                if (cat == null || cat.isEmpty()) cat = Rules.OTHER;
+                into.put(cat, new long[]{c.getLong(1)});
+            }
+        } finally {
+            c.close();
+        }
+    }
+
+    /**
+     * 这个月的数据靠谱到什么程度。不编百分比——我们并不知道用户实际花了几笔，
+     * 任何「覆盖率 87%」都是凭空造出来的数字。
+     * 0 = 没记录，1 = 只有通知，2 = 已被官方账单校准过。账单是平台自己的流水，比通知可信。
+     */
+    public int coverage(long fromTs, long toTs) {
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT SUM(CASE WHEN s.source='bill' THEN 1 ELSE 0 END),"
+                        + " SUM(CASE WHEN s.source='notification' THEN 1 ELSE 0 END)"
+                        + " FROM transaction_sources s JOIN txn t ON t._id=s.txn_id"
+                        + " WHERE t.ts>=? AND t.ts<?",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        int bill = 0, noti = 0;
+        try {
+            if (c.moveToFirst()) {
+                if (!c.isNull(0)) bill = c.getInt(0);
+                if (!c.isNull(1)) noti = c.getInt(1);
+            }
+        } finally {
+            c.close();
+        }
+        if (bill > 0) return 2;
+        if (noti > 0) return 1;
+        return 0;
+    }
+
+    /** 这个月有几笔是靠账单补上来的，写进说明里。同一笔账可能被同一份账单对上两次，所以要 DISTINCT */
+    public int billBackedCount(long fromTs, long toTs) {
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT COUNT(DISTINCT s.txn_id) FROM transaction_sources s JOIN txn t ON t._id=s.txn_id"
+                        + " WHERE s.source='bill' AND t.ts>=? AND t.ts<?",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        int n = 0;
+        try {
+            if (c.moveToFirst()) n = c.getInt(0);
+        } finally {
+            c.close();
+        }
+        return n;
     }
 
     /** 手工改过的分类会被记住，下次同一商户自动归类 */

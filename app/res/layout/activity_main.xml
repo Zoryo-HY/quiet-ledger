@@ -149,6 +149,19 @@
                 android:letterSpacing="0.04"
                 android:layout_marginTop="8dp" />
 
+            <!-- 和上月同期比：一句话，不喊口号 -->
+            <TextView
+                android:id="@+id/compareLine"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/ink2"
+                android:textSize="11sp"
+                android:letterSpacing="0.02"
+                android:lineSpacingExtra="3dp"
+                android:layout_marginTop="9dp"
+                android:visibility="gone" />
+
             <!-- ④ 今日支出 / 本月笔数 -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -231,6 +244,44 @@
                             android:paddingBottom="2dp" />
                     </LinearLayout>
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- 消费结构：一条横条把分类占比画出来，比一堆百分比好读 -->
+            <LinearLayout
+                android:id="@+id/structCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/ql_card"
+                android:padding="16dp"
+                android:layout_marginTop="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="花在哪"
+                    android:textColor="@color/ink3"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.16" />
+
+                <LinearLayout
+                    android:id="@+id/structBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:orientation="horizontal"
+                    android:background="@drawable/ql_bar_track"
+                    android:layout_marginTop="13dp" />
+
+                <TextView
+                    android:id="@+id/structText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:lineSpacingExtra="4dp"
+                    android:layout_marginTop="11dp" />
             </LinearLayout>
 
             <!-- 权限提示 -->
@@ -361,7 +412,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="统计"
+                android:text="分析"
                 android:textColor="@color/ink3"
                 android:textSize="12sp"
                 android:letterSpacing="0.06" />

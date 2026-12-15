@@ -1,4 +1,5 @@
 import com.zoryo.quietledger.Import;
+import com.zoryo.quietledger.Rules;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +22,7 @@ public class TestImport {
         fail += checkXlsx();
         fail += checkZipCsv();
         fail += checkSameMerchant();
+        fail += checkBrandOf();
         System.out.println(fail == 0 ? "\nALL PASS" : "\n" + fail + " FAILED");
         if (fail > 0) System.exit(1);
     }
@@ -36,6 +38,19 @@ public class TestImport {
         fail += expect("银行兜底名", true, Import.sameMerchant("银行卡消费", "某某超市"));
         fail += expect("空的那边不比", true, Import.sameMerchant("", "某某超市"));
         fail += expect("短名不比", true, Import.sameMerchant("星巴克", "肯德基"));
+        return fail;
+    }
+
+    /** 商户归一：门店信息该砍，品牌该留，跨类目的一句话不能合并 */
+    private static int checkBrandOf() {
+        System.out.println("=== 商户归一（小额高频的分组）===");
+        int fail = 0;
+        fail += expect("门店括号砍掉", "星巴克", Rules.brandOf("星巴克(万达店)"));
+        fail += expect("中文括号也砍", "瑞幸咖啡", Rules.brandOf("瑞幸咖啡（郑州二七店）"));
+        fail += expect("公司后缀砍掉", "某某商贸", Rules.brandOf("某某商贸有限公司"));
+        fail += expect("横杠不动", "京东-自营", Rules.brandOf("京东-自营"));
+        fail += expect("没括号原样返回", "沙县小吃", Rules.brandOf("沙县小吃"));
+        fail += expect("空串不炸", "", Rules.brandOf(""));
         return fail;
     }
 
