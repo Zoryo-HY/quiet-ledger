@@ -60,6 +60,7 @@ public final class Update {
      */
     static void offerManual(final Activity act, String reason) {
         try {
+            Log.w(TAG, "offerManual: " + reason);
             new android.app.AlertDialog.Builder(act)
                     .setTitle("自动下载没成功")
                     .setMessage(reason + "\n\n可以打开下载页手动装一次，装完之后的更新就能走外面这套流程了。")
@@ -225,15 +226,27 @@ private static void cleanupOld(Context c) {
     }
 }
 
-/** 备用下载地址，按「国内可用的可能性」排序 */
+/**
+ * 备用下载地址，按「实测能通并且快」排序。
+ *
+ * <p>2026-12-15 在本机（同一家宽）逐条实测 182KB 的包：
+ * gcore 1.1s、fastly 1.3s、testingcf 1.1s、cdn 1.9s、gh-proxy 3.3s、官方 3.6s，都能完整拉下来。
+ * ghfast.top 25 秒超时、ghproxy.net 和 raw.gitmirror.com 的 TLS 握手直接失败——这三个都踢掉了。
+ *
+ * <p>jsDelivr 有多个 CDN 节点，走的线路不一样，国内哪条通要看运营商。三个都列上，
+ * 前一个 25 秒内没下完就换下一个，最多等到 125 秒。
+ */
 static java.util.List<String> sources(String tag, String official) {
     java.util.List<String> out = new java.util.ArrayList<>();
-    // 仓库里留了一份 dist/quietledger.apk，jsDelivr 走国内 CDN，比 GitHub 稳
+    // 仓库里留了一份 dist/quietledger.apk，jsDelivr 三个节点读的是同一份
     if (tag != null && !tag.isEmpty()) {
-        out.add("https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + tag + "/dist/quietledger.apk");
+        String path = "/gh/" + OWNER + "/" + REPO + "@" + tag + "/dist/quietledger.apk";
+        out.add("https://gcore.jsdelivr.net" + path);
+        out.add("https://fastly.jsdelivr.net" + path);
+        out.add("https://cdn.jsdelivr.net" + path);
     }
     if (official != null && official.startsWith("https://github.com/")) {
-        out.add("https://ghfast.top/" + official);
+        out.add("https://gh-proxy.com/" + official);
     }
     if (official != null && !official.isEmpty()) out.add(official);
     return out;
@@ -242,6 +255,7 @@ static java.util.List<String> sources(String tag, String official) {
 private static void tryAt(final Activity act, final java.util.List<String> urls, final int idx,
                           final java.util.List<String> fails) {
     if (idx >= urls.size()) {
+        Log.w(TAG, "all " + urls.size() + " sources failed, showing dialog");
         StringBuilder sb = new StringBuilder("试了 " + urls.size() + " 个地址都没下成。");
         if (!fails.isEmpty()) {
             sb.append("\n\n每个地址的结果：");
@@ -267,27 +281,31 @@ private static void tryAt(final Activity act, final java.util.List<String> urls,
         final long id = dm.enqueue(req);
         Log.i(TAG, "enqueue #" + idx + " id=" + id + " -> " + src);
         if (idx == 0) {
-            Toast.makeText(act, "开始下载，完成后会自动弹出安装", Toast.LENGTH_SHORT).show();
+            Toast.makeText(act, "正在下载，完成后会自动弹出安装", Toast.LENGTH_SHORT).show();
         } else {
-            Toast.makeText(act, "这个地址不行，换一个继续下", Toast.LENGTH_SHORT).show();
+            Toast.makeText(act, "换到 " + label(src) + " 继续下", Toast.LENGTH_SHORT).show();
         }
         poll(act, dm, id, name, 0, why -> {
             Log.w(TAG, "fail #" + idx + ": " + why);
-            fails.add(label(idx) + "：" + why);
+            fails.add(label(src) + "：" + why);
             dm.remove(id);
             tryAt(act, urls, idx + 1, fails);
         });
     } catch (Exception e) {
         Log.w(TAG, "enqueue threw #" + idx + ": " + e);
-        fails.add(label(idx) + "：" + e.getClass().getSimpleName());
+        fails.add(label(src) + "：" + e.getClass().getSimpleName());
         tryAt(act, urls, idx + 1, fails);
     }
 }
 
 private static final String TAG = "QLUpdate";
 
-private static String label(int idx) {
-    return idx == 0 ? "jsDelivr 镜像" : (idx == 1 ? "ghfast 代理" : "GitHub 官方");
+private static String label(String url) {
+    if (url.contains("gcore.jsdelivr")) return "jsDelivr（gcore 节点）";
+    if (url.contains("fastly.jsdelivr")) return "jsDelivr（fastly 节点）";
+    if (url.contains("cdn.jsdelivr")) return "jsDelivr（cloudflare 节点）";
+    if (url.contains("gh-proxy.com")) return "gh-proxy 代理";
+    return "GitHub 官方";
 }
 
 /** 一个源没下成时，把原因说清楚：是超时、是系统判失败、还是包本身不对 */
@@ -297,9 +315,9 @@ private interface Fail {
 
 private static void poll(final Activity act, final DownloadManager dm, final long id,
                          final String name, final int tries, final Fail onFail) {
-    // 一百多 KB 正常几秒就完。等到 60 秒还没好，多半是连上了但不给数据，别耗着
-    if (tries > 75) {
-        onFail.run("等了 60 秒还没下完");
+    // 182KB 实测 1-4 秒下完。等 25 秒还没好，这条线路基本就是废的，赶紧换下一条
+    if (tries > 31) {
+        onFail.run("等了 25 秒还没下完");
         return;
     }
     new Handler(Looper.getMainLooper()).postDelayed(() -> {
