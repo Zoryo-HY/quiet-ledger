@@ -10,3 +10,4 @@ local.properties
 .idea/
 Thumbs.db
 .DS_Storeapp/tools/ui-preview.html
+app/tools/_shot/
