@@ -77,7 +77,17 @@ public abstract class BaseActivity extends Activity {
         getWindow().setNavigationBarColor(getColor(R.color.bg));
     }
 
+    /**
+     * 1.6.1 起暂时开放截屏与任务预览，方便截图反馈问题。
+     * 改回 false 即恢复原来的「遮挡」行为（会重新读 secure 偏好）。
+     */
+    private static final boolean ALLOW_SCREENSHOT = true;
+
     protected void applySecure() {
+        if (ALLOW_SCREENSHOT) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            return;
+        }
         SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
         if (sp.getBoolean("secure", true)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

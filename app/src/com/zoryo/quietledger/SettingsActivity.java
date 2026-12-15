@@ -63,6 +63,9 @@ public class SettingsActivity extends BaseActivity {
 
         SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
         swSecure.setChecked(sp.getBoolean("secure", true));
+        // 1.6.1 暂时开放截屏，这一项先置灰，恢复时把这几行连同 BaseActivity 的
+        // ALLOW_SCREENSHOT 一起改回去即可
+        swSecure.setEnabled(false);
         swSecure.setOnCheckedChangeListener((btn, checked) -> {
             sp.edit().putBoolean("secure", checked).apply();
             applySecure();
