@@ -53,13 +53,29 @@ Write-Host "[3/5] push main"
 if ($LASTEXITCODE -ne 0) { throw "push failed" }
 
 Write-Host "[4/5] tag v$Ver"
-& $git tag "v$Ver"
-& $git push origin "v$Ver"
-if ($LASTEXITCODE -ne 0) { throw "tag push failed" }
+# 允许重跑：上一次如果倒在发布那步，tag 已经推上去了，这里不能直接炸
+$existing = & $git tag --list "v$Ver"
+if ($existing) {
+    Write-Host "    tag already exists, skip"
+} else {
+    & $git tag "v$Ver"
+    & $git push origin "v$Ver"
+    if ($LASTEXITCODE -ne 0) { throw "tag push failed" }
+}
 
 Write-Host "[5/5] publish release"
-& $gh release create "v$Ver" $asset -R $repo --title "QuietLedger v$Ver" --notes $Notes
-if ($LASTEXITCODE -ne 0) { throw "release failed" }
+# 分两步：先建 release（不带附件），再单独传附件。
+# 一步到位时 gh 会自己拼上传请求，重试一次就会撞上 "ReleaseAsset.name already exists"，
+# 而且报错时 release 已经被回滚，看不出到底哪步坏了。
+$relId = & $gh api "repos/$repo/releases/tags/v$Ver" --jq ".id" 2>$null
+if (-not $relId) {
+    & $gh api "repos/$repo/releases" -X POST -f "tag_name=v$Ver" -f "name=QuietLedger v$Ver" -f "body=$Notes" --jq ".id"
+    if ($LASTEXITCODE -ne 0) { throw "create release failed" }
+} else {
+    Write-Host "    release already exists, upload only"
+}
+& $gh release upload "v$Ver" $asset --clobber -R $repo
+if ($LASTEXITCODE -ne 0) { throw "upload asset failed" }
 
 Write-Host ""
 Write-Host "DONE. Phones running an older build will now see v$Ver in the app."
