@@ -78,15 +78,16 @@ public abstract class BaseActivity extends Activity {
     }
 
     /**
-     * 1.6.1 起为了截图反馈问题，这里是写死的「开放」。v1.8.6 起改成读偏好：
-     * 设置页的开关恢复可用，默认仍然遮挡（secure=true）。
+     * 1.6.1 起为了截图反馈问题，这里是写死的「开放」。v1.8.6 改成读偏好，
+     * 但当时把默认值设成了遮挡（secure=true）。v1.8.7 改回默认开放。
      *
-     * <p>为什么默认遮挡：账目明细出现在任务切换器的缩略图里，是实打实的泄露；
-     * 而截图只是「不方便」，不是「做不到」——用户随时能在设置里关掉。
+     * <p>为什么必须默认开放：FLAG_SECURE 挡的不只是「截图」，连 adb screencap 也会返回空图。
+     * 结果就是出了问题既截不了图、也没法远程看屏幕，反馈链路彻底断掉——这比任务切换器
+     * 缩略图泄露严重得多，而且用户是自己一个人用。需要遮挡的人可以在设置里打开。
      */
     protected void applySecure() {
         SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
-        if (sp.getBoolean("secure", true)) {
+        if (sp.getBoolean("secure", false)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);

@@ -77,10 +77,10 @@ public class SettingsActivity extends BaseActivity {
         });
 
         SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
-        swSecure.setChecked(sp.getBoolean("secure", true));
-        // 开关恢复可用：截图与否交给用户自己决定，而不是写死在代码里。
-        // 默认仍然是「遮挡」——账目明细在任务切换器里被别人看到，比不方便截图更值得防。
-        // 需要截图反馈问题时，在这里临时关掉。
+        swSecure.setChecked(sp.getBoolean("secure", false));
+        // 开关可用：截图与否交给用户自己决定，而不是写死在代码里。
+        // 默认「允许截图」——FLAG_SECURE 会连 adb 截图一起挡，反馈问题时等于瞎的。
+        // 想让任务切换器里不露账目的人，自己在这里打开。
         swSecure.setEnabled(true);
         swSecure.setOnCheckedChangeListener((btn, checked) -> {
             sp.edit().putBoolean("secure", checked).apply();

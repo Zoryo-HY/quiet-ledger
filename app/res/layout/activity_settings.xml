@@ -244,7 +244,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="这个版本暂时开放截图，方便反馈问题"
+                            android:text="默认关闭，方便截图反馈问题。打开后任务列表里看不到账目，但你也截不了图"
                             android:textColor="@color/ink3"
                             android:textSize="11sp"
                             android:layout_marginTop="4dp" />
