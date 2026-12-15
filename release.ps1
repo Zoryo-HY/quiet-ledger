@@ -67,7 +67,11 @@ Write-Host "[5/5] publish release"
 # 分两步：先建 release（不带附件），再单独传附件。
 # 一步到位时 gh 会自己拼上传请求，重试一次就会撞上 "ReleaseAsset.name already exists"，
 # 而且报错时 release 已经被回滚，看不出到底哪步坏了。
-$relId = & $gh api "repos/$repo/releases/tags/v$Ver" --jq ".id" 2>$null
+# 注意：gh api 404 时会把 {"message":"Not Found"} 打到 stdout，只看返回值是否为空会误判成「已存在」，
+# 必须看退出码。
+$relId = ""
+$probe = & $gh api "repos/$repo/releases/tags/v$Ver" --jq ".id" 2>$null
+if ($LASTEXITCODE -eq 0) { $relId = $probe }
 if (-not $relId) {
     & $gh api "repos/$repo/releases" -X POST -f "tag_name=v$Ver" -f "name=QuietLedger v$Ver" -f "body=$Notes" --jq ".id"
     if ($LASTEXITCODE -ne 0) { throw "create release failed" }
