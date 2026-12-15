@@ -48,7 +48,11 @@ Write-Host "[4/5] push main"
 if ($LASTEXITCODE -ne 0) { throw "push failed" }
 
 Write-Host "[5/5] replace asset on release v$Ver"
-& $gh release upload "v$Ver" ($built + "#quietledger-v$Ver.apk") -R $repo --clobber
+# asset 名要和已有的一致才谈得上覆盖，而 gh 的 file#label 只改 label 不改 name，
+# 所以先复制成小写名（和 release.ps1 上传时用的名字对齐）。
+$asset = Join-Path $app ("build\quietledger-v$Ver.apk")
+Copy-Item -LiteralPath $built -Destination $asset -Force
+& $gh release upload "v$Ver" $asset -R $repo --clobber
 if ($LASTEXITCODE -ne 0) { throw "upload failed" }
 
 if ($Notes -ne "") {
