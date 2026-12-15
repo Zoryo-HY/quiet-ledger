@@ -20,7 +20,7 @@ import java.util.Map;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 6;
+    private static final int DB_VER = 7;
     /**
      * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
      * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
@@ -82,6 +82,7 @@ public class Ledger extends SQLiteOpenHelper {
                 "suspect INTEGER NOT NULL DEFAULT 0," +
                 "note TEXT," +
                 "in_expense INTEGER NOT NULL DEFAULT 1," +
+                "refund_of INTEGER NOT NULL DEFAULT 0," +
                 "sig TEXT)");
         db.execSQL("CREATE INDEX idx_ts ON txn(ts)");
         db.execSQL("CREATE INDEX idx_dedup ON txn(cents, channel, ts)");
@@ -126,6 +127,11 @@ public class Ledger extends SQLiteOpenHelper {
             db.execSQL("DELETE FROM transaction_sources WHERE order_no IS NOT NULL AND _id NOT IN " +
                     "(SELECT MIN(_id) FROM transaction_sources WHERE order_no IS NOT NULL GROUP BY source, order_no)");
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_src_order ON transaction_sources(source, order_no)");
+        }
+        if (oldVersion < 7) {
+            // 退款不再当收入丢掉，而是记成一行 kind=2 的负数事件，挂在原账上。
+            // refund_of 指向原账 _id，0 表示没找到原单（跨月太久、或通知里没有商户口径）。
+            db.execSQL("ALTER TABLE txn ADD COLUMN refund_of INTEGER NOT NULL DEFAULT 0");
         }
     }
 
@@ -305,6 +311,72 @@ public class Ledger extends SQLiteOpenHelper {
         return id;
     }
 
+    /**
+     * 记一笔退款。cents 存正数，统计时才取负——存负数会让「求和」和「显示」两处都要记得取绝对值，
+     * 迟早有一处忘掉。
+     *
+     * <p>refund_of 指向原账；找不到原单时传 0，这笔仍然冲减当月支出，只是详情页看不到「原单是哪一笔」。
+     */
+    public long addRefund(long ts, int cents, String channel, String merchant, String category,
+                          long refundOf) {
+        if (cents <= 0) return 0;
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("ts", ts);
+        v.put("cents", cents);
+        v.put("channel", channel);
+        v.put("merchant", Crypto.encrypt(merchant == null ? "" : merchant));
+        v.put("category", category == null || category.isEmpty() ? Rules.OTHER : category);
+        v.put("kind", 2);
+        v.put("suspect", 0);
+        // 退款要参与统计（按负数），所以 in_expense 是 1，和「不计支出」的往来不是一回事
+        v.put("in_expense", 1);
+        v.put("refund_of", refundOf);
+        long id = db.insert("txn", null, v);
+        if (id <= 0) return 0;
+        addSource(db, id, "refund", null, null, ts);
+        return id;
+    }
+
+    /**
+     * 给一笔退款找它的原账。
+     *
+     * <p>条件按严格程度往下退：商户对得上就认；都不对就取时间最近的那个候选当原单。
+     * 都要求「原账金额不小于退款金额」（部分退款也一样），时间在原账之后。超过 180 天不找——
+     * 那时候账大概率不是同一笔了，硬关联反而会错。
+     *
+     * <p>匹配不上返回 0，调用方照常记这笔退款，只是不做关联。
+     */
+    public long findRefundTarget(int cents, String merchant, long refundTs) {
+        if (cents <= 0) return 0;
+        long floor = refundTs - 180L * 24 * 3600 * 1000;
+        // 先按金额+时间捞候选（金额要够退），在内存里比商户——商户是加密存的，SQL 里比不了
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT _id, merchant FROM txn"
+                        + " WHERE kind=0 AND in_expense=1 AND cents>=? AND ts<? AND ts>=?"
+                        + " ORDER BY ABS(ts-?) LIMIT 20",
+                new String[]{String.valueOf(cents), String.valueOf(refundTs),
+                        String.valueOf(floor), String.valueOf(refundTs)});
+        long best = 0;
+        try {
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                if (best == 0) best = id;  // 时间最近的那个是兜底候选
+                String m = Crypto.decrypt(c.getString(1));
+                if (Import.sameMerchant(m, merchant)) return id;
+            }
+        } finally {
+            c.close();
+        }
+        return best;
+    }
+
+    /** 这笔原账被退回来多少（refund_of 指向它的退款之和），详情页用来说明「其中已退 X」 */
+    public long refundedOf(long txnId) {
+        if (txnId <= 0) return 0;
+        return scalar("SELECT SUM(cents) FROM txn WHERE kind=2 AND refund_of=" + txnId);
+    }
+
     /** 某个订单号对应的那笔，补记一条「账单也确认过」的来源 */
     public void markSeenInBill(long txnId, String orderNo, int batchId, long seenAt) {
         addSource(getWritableDatabase(), txnId, "bill", batchId, orderNo, seenAt);
@@ -328,9 +400,16 @@ public class Ledger extends SQLiteOpenHelper {
         return out;
     }
 
+    /**
+     * 这个区间实际花掉多少。退款行（kind=2）按负数计入，所以是净支出。
+     * 跨月退款会落到退款那个月，把那天的账拉低——这是现金流口径，不是「这笔消费最终花了多少」。
+     * 要看后者，得追 refund_of 指回原账，那是详情页的事。
+     */
     public long sumCents(long fromTs, long toTs) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT SUM(cents) FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
+        Cursor c = db.rawQuery(
+                "SELECT SUM(CASE WHEN kind=2 THEN -cents ELSE cents END) FROM txn"
+                        + " WHERE in_expense=1 AND ts>=? AND ts<?",
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
         long s = 0;
         if (c.moveToFirst() && !c.isNull(0)) s = c.getLong(0);
@@ -338,9 +417,10 @@ public class Ledger extends SQLiteOpenHelper {
         return s;
     }
 
+    /** 这个区间记了几笔。退款不是一笔新的消费，不计数 */
     public int countRange(long fromTs, long toTs) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT COUNT(*) FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
+        Cursor c = db.rawQuery("SELECT COUNT(*) FROM txn WHERE in_expense=1 AND kind<>2 AND ts>=? AND ts<?",
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
         int n = 0;
         if (c.moveToFirst()) n = c.getInt(0);
@@ -358,7 +438,7 @@ public class Ledger extends SQLiteOpenHelper {
     }
 
     private static final String COLS =
-            "_id, ts, cents, channel, merchant, category, kind, suspect, note, in_expense";
+            "_id, ts, cents, channel, merchant, category, kind, suspect, note, in_expense, refund_of";
 
     public Cursor recent(int limit) {
         SQLiteDatabase db = getReadableDatabase();
@@ -387,9 +467,11 @@ public class Ledger extends SQLiteOpenHelper {
         public final boolean suspect;
         public final String note;
         public final boolean inExpense;
+        /** 退款行指向的原账 id，0 表示没找到原单 */
+        public final long refundOf;
 
         Row(long id, long ts, int cents, String channel, String merchant, String category,
-            int kind, boolean suspect, String note, boolean inExpense) {
+            int kind, boolean suspect, String note, boolean inExpense, long refundOf) {
             this.id = id;
             this.ts = ts;
             this.cents = cents;
@@ -400,6 +482,7 @@ public class Ledger extends SQLiteOpenHelper {
             this.suspect = suspect;
             this.note = note;
             this.inExpense = inExpense;
+            this.refundOf = refundOf;
         }
     }
 
@@ -415,7 +498,7 @@ public class Ledger extends SQLiteOpenHelper {
                 String n = Crypto.decrypt(c.getString(8));
                 r = new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
                         m == null ? "已加密" : m, c.getString(5), c.getInt(6),
-                        c.getInt(7) == 1, n, c.getInt(9) == 1);
+                        c.getInt(7) == 1, n, c.getInt(9) == 1, c.getLong(10));
             }
         } finally {
             c.close();
@@ -432,13 +515,15 @@ public class Ledger extends SQLiteOpenHelper {
         SQLiteDatabase db = getReadableDatabase();
         Calendar cal = Calendar.getInstance();
         Cursor c = db.rawQuery(
-                "SELECT ts, cents FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
+                "SELECT ts, cents, kind FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
         try {
             while (c.moveToNext()) {
                 cal.setTimeInMillis(c.getLong(0));
                 int d = cal.get(Calendar.DAY_OF_MONTH) - 1;
-                if (d >= 0 && d < out.length) out[d] += c.getInt(1);
+                // 退款在它发生的那天扣减，柱子可能是负的（当天只退款没消费）
+                long v = c.getInt(2) == 2 ? -c.getInt(1) : c.getInt(1);
+                if (d >= 0 && d < out.length) out[d] += v;
             }
         } finally {
             c.close();
@@ -552,12 +637,16 @@ public class Ledger extends SQLiteOpenHelper {
         List<Stat> out = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
         Cursor c = db.rawQuery(
-                "SELECT category, SUM(cents), COUNT(*) FROM txn WHERE in_expense=1 AND ts>=? AND ts<? GROUP BY category",
+                "SELECT category, SUM(CASE WHEN kind=2 THEN -cents ELSE cents END),"
+                        + " COUNT(CASE WHEN kind=2 THEN NULL ELSE 1 END)"
+                        + " FROM txn WHERE in_expense=1 AND ts>=? AND ts<? GROUP BY category",
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
         try {
             while (c.moveToNext()) {
                 String cat = c.getString(0);
                 if (cat == null || cat.isEmpty()) cat = Rules.OTHER;
+                // 退款可能把某个分类冲成负数，也可能是 0（全额退完），都留着——用户要看见它归零了
+                if (c.getLong(1) == 0 && c.getInt(2) == 0) continue;
                 out.add(new Stat(cat, c.getLong(1), c.getInt(2)));
             }
         } finally {
@@ -578,9 +667,9 @@ public class Ledger extends SQLiteOpenHelper {
         Map<String, Integer> counts = new HashMap<>();
         SQLiteDatabase db = getReadableDatabase();
         Cursor c = category == null
-                ? db.rawQuery("SELECT merchant, cents FROM txn WHERE in_expense=1 AND ts>=? AND ts<? ORDER BY cents DESC",
+                ? db.rawQuery("SELECT merchant, cents FROM txn WHERE in_expense=1 AND kind<>2 AND ts>=? AND ts<? ORDER BY cents DESC",
                         new String[]{String.valueOf(fromTs), String.valueOf(toTs)})
-                : db.rawQuery("SELECT merchant, cents FROM txn WHERE in_expense=1 AND category=? AND ts>=? AND ts<?",
+                : db.rawQuery("SELECT merchant, cents FROM txn WHERE in_expense=1 AND kind<>2 AND category=? AND ts>=? AND ts<?",
                         new String[]{category, String.valueOf(fromTs), String.valueOf(toTs)});
         try {
             while (c.moveToNext()) {
@@ -680,7 +769,7 @@ public class Ledger extends SQLiteOpenHelper {
                 String nt = Crypto.decrypt(c.getString(8));
                 out.add(new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
                         m == null ? "" : m, c.getString(5), c.getInt(6),
-                        c.getInt(7) == 1, nt == null ? "" : nt, c.getInt(9) == 1));
+                        c.getInt(7) == 1, nt == null ? "" : nt, c.getInt(9) == 1, c.getLong(10)));
             }
         } finally {
             c.close();
@@ -706,6 +795,26 @@ public class Ledger extends SQLiteOpenHelper {
      * 商户名和备注在这里重新用本机的 Keystore 密钥加密——备份文件里是明文（整体加密过），
      * 换到新手机上也能被新手机的密钥重新封上。
      */
+    /** 恢复备份时插一行。kind=2 的退款传 refundOf（已翻译成新 id），其余传 0 */
+    private long insertRestored(SQLiteDatabase db, Row r, long refundOf) {
+        ContentValues v = new ContentValues();
+        v.put("ts", r.ts);
+        v.put("cents", r.cents);
+        v.put("channel", r.channel);
+        v.put("merchant", Crypto.encrypt(r.merchant == null ? "" : r.merchant));
+        v.put("category", r.category);
+        v.put("kind", r.kind);
+        v.put("suspect", r.suspect ? 1 : 0);
+        v.put("note", r.note == null || r.note.isEmpty() ? null : Crypto.encrypt(r.note));
+        v.put("in_expense", r.inExpense ? 1 : 0);
+        v.put("refund_of", refundOf);
+        // sig 不恢复：它指向的是「某条通知」，换了设备那条通知的上下文已经不存在了，
+        // 恢复过来的记录不该再挡住以后真的新通知
+        long id = db.insert("txn", null, v);
+        if (id > 0) addSource(db, id, "restored", null, r.ts);
+        return id;
+    }
+
     public void replaceAll(java.util.List<Row> rows, java.util.List<String[]> learned) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -713,21 +822,19 @@ public class Ledger extends SQLiteOpenHelper {
             db.delete("txn", null, null);
             db.delete("learn", null, null);
             db.delete("transaction_sources", null, null);
+            // 退款行记着它退的是哪一笔，而恢复出来的 _id 会重排。所以分两遍：
+            // 先把消费/往来插进去并记下「旧 id → 新 id」，再把退款插进去时把 refund_of 翻译过去。
+            // 不这么做的话，退款会挂到一条根本不存在的账上（或者更糟，挂到别人账上）。
+            Map<Long, Long> idMap = new HashMap<>();
             for (Row r : rows) {
-                ContentValues v = new ContentValues();
-                v.put("ts", r.ts);
-                v.put("cents", r.cents);
-                v.put("channel", r.channel);
-                v.put("merchant", Crypto.encrypt(r.merchant == null ? "" : r.merchant));
-                v.put("category", r.category);
-                v.put("kind", r.kind);
-                v.put("suspect", r.suspect ? 1 : 0);
-                v.put("note", r.note == null || r.note.isEmpty() ? null : Crypto.encrypt(r.note));
-                v.put("in_expense", r.inExpense ? 1 : 0);
-                // sig 不恢复：它指向的是「某条通知」，换了设备那条通知的上下文已经不存在了，
-                // 恢复过来的记录不该再挡住以后真的新通知
-                long id = db.insert("txn", null, v);
-                if (id > 0) addSource(db, id, "restored", null, r.ts);
+                if (r.kind == 2) continue;
+                long id = insertRestored(db, r, 0);
+                if (id > 0 && r.id > 0) idMap.put(r.id, id);
+            }
+            for (Row r : rows) {
+                if (r.kind != 2) continue;
+                Long mapped = r.refundOf > 0 ? idMap.get(r.refundOf) : null;
+                insertRestored(db, r, mapped == null ? 0 : mapped);
             }
             for (String[] p : learned) {
                 ContentValues v = new ContentValues();

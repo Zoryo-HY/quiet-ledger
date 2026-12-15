@@ -209,14 +209,19 @@ public class MainActivity extends BaseActivity {
 
         StringBuilder sb = new StringBuilder();
         sb.append(cat).append(" · ").append(hm.format(d));
-        if (!inExpense) sb.append(" · 不计入");
+        if (kind == 2) sb.append(" · 退款");
+        if (!inExpense && kind != 2) sb.append(" · 不计入");
         if (suspect) sb.append(" · 疑似重复");
         if (note != null && !note.isEmpty()) sb.append(" · ").append(note);
 
         m.setText(merchant);
         meta.setText(sb.toString());
 
-        if (!inExpense) {
+        if (kind == 2) {
+            // 退款是钱回来了，符号和颜色都跟支出反着来，一眼能区分
+            amt.setText("+" + money(cents));
+            amt.setTextColor(getColor(R.color.ink2));
+        } else if (!inExpense) {
             amt.setText(money(cents));
             amt.setTextColor(getColor(R.color.ink3));
         } else {

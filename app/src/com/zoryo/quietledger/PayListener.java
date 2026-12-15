@@ -44,6 +44,19 @@ public class PayListener extends NotificationListenerService {
 
         Ledger db = Ledger.get(this);
 
+        if (p.refund && p.cents > 0) {
+            // 退款不是收入，是把原来那笔支出退回来：记一笔负数，挂在原账上
+            long orig = db.findRefundTarget(p.cents, p.merchant, ts);
+            String cat = p.category;
+            if (orig > 0) {
+                Ledger.Row r = db.row(orig);
+                if (r != null && r.category != null && !r.category.isEmpty()) cat = r.category;
+            }
+            long id = db.addRefund(ts, p.cents, channel, p.merchant, cat, orig);
+            db.logProbe(ts, channel, p.cents, p.merchant, cat, id > 0,
+                    orig > 0 ? "退款，已挂到原账" : "退款，但没找到原单", body);
+            return;
+        }
         if (p.incoming || p.cents <= 0) {
             db.logProbe(ts, channel, p.cents, p.merchant, "", false, p.reason, body);
             return;

@@ -152,10 +152,12 @@ public class CategoryActivity extends BaseActivity {
         name.setText(s.category);
         amount.setText(MainActivity.money(s.cents));
         amount.setTextColor(getColor(top ? R.color.gold : R.color.ink));
-        pctv.setText(pct(s.cents, sum));
+        // 全额退完的分类金额会是 0 或负数，比例条按绝对值画，否则条会反向或者消失
+        long mag = Math.abs(s.cents);
+        pctv.setText(pct(mag, sum));
 
         fill.setBackgroundResource(top ? R.drawable.ql_bar_gold : R.drawable.ql_bar_fill);
-        int w = Math.max(8, (int) Math.round(s.cents * 1000.0 / Math.max(1, sum)));
+        int w = Math.max(8, (int) Math.round(mag * 1000.0 / Math.max(1, sum)));
         setWeight(fill, w);
         setWeight(rest, Math.max(1, 1000 - w));
 

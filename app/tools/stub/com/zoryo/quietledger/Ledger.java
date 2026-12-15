@@ -28,4 +28,23 @@ public class Ledger {
 
     public void markSeenInBill(long txnId, String orderNo, int batchId, long seenAt) {
     }
+
+    /** 找退款的原账。桩里一律「没找到」，正好走「退款但无原单」这条分支 */
+    public long findRefundTarget(int cents, String merchant, long refundTs) {
+        return 0;
+    }
+
+    public long addRefund(long ts, int cents, String channel, String merchant, String category,
+                          long refundOf) {
+        return 1;
+    }
+
+    /** 只声明 commit() 用到的那几个字段，够编译就行 */
+    public static class Row {
+        public String category = "";
+    }
+
+    public Row row(long id) {
+        return null;
+    }
 }

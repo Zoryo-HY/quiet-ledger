@@ -64,6 +64,7 @@ public class TestNotify {
             }
         }
         if (c.incoming >= 0) check(where, "incoming", String.valueOf(c.incoming == 1), String.valueOf(p.incoming));
+        if (c.refund >= 0) check(where, "refund", String.valueOf(c.refund == 1), String.valueOf(p.refund));
         if (c.transfer >= 0) check(where, "transfer", String.valueOf(c.transfer == 1), String.valueOf(p.transfer));
         if (c.category != null) check(where, "category", c.category, p.category);
 
@@ -100,6 +101,7 @@ public class TestNotify {
         int cents = -1;
         int incoming = -1;
         int transfer = -1;
+        int refund = -1;
         String merchant = null;
         String category = null;
     }
@@ -143,6 +145,7 @@ public class TestNotify {
                     case "cents": cur.cents = Integer.parseInt(v); break;
                     case "incoming": cur.incoming = Integer.parseInt(v); break;
                     case "transfer": cur.transfer = Integer.parseInt(v); break;
+                    case "refund": cur.refund = Integer.parseInt(v); break;
                     case "merchant": cur.merchant = v; break;
                     case "category": cur.category = v; break;
                     default: break;

@@ -61,6 +61,9 @@ $srcs = @()
 $srcs += (Get-ChildItem "$proj\src" -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 $srcs += (Get-ChildItem "$out\gen" -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 & javac -encoding UTF-8 -nowarn -source 8 -target 8 -classpath $androidJar -d "$out\classes" $srcs
+# 必须查退出码：javac 报错时仍然会返回，后面几步照跑，最后打出一个「签名成功」的
+# 半截 APK（缺 class）。这种包装上去会直接崩，而构建日志看上去是绿的。
+if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
 Write-Host "[4/6] dex"
 & jar cf "$out\classes.jar" -C "$out\classes" .

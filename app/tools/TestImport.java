@@ -219,7 +219,12 @@ public class TestImport {
         fail += expect("分类", "吃饭", kfc.category);
         fail += expect("渠道", "支付宝", kfc.channel);
         Import.match(new com.zoryo.quietledger.Ledger(), r);
-        fail += expect("将新增", 4, r.willAdd);
+        // 4 笔支出 + 1 笔退款。退款不新增消费，但要生成一条冲减记录，所以计入「将新增」
+        fail += expect("将新增", 5, r.willAdd);
+        fail += expect("退款笔数", 1, r.refund);
+        Import.Item refund = find(r, "退款");
+        fail += expect("退款行被认出", true, refund != null && refund.refund);
+        fail += expect("退款不按收入丢弃", true, refund != null && refund.state == 0);
         return fail;
     }
 

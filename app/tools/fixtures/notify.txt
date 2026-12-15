@@ -63,9 +63,42 @@ channel=微信
 hit=1
 cents=3000
 incoming=1
+refund=1
 ---
 微信支付
 已退款30.00元
+
+### 微信-退款带商户
+channel=微信
+hit=1
+cents=5000
+incoming=1
+refund=1
+merchant=某某旗舰店
+---
+微信支付
+退款到账通知
+某某旗舰店 已退款50.00元
+
+### 支付宝-退款
+channel=支付宝
+hit=1
+cents=6600
+incoming=1
+refund=1
+---
+支付宝
+退款成功 ¥66.00
+
+### 收款不是退款
+channel=微信
+hit=1
+cents=5000
+incoming=1
+refund=0
+---
+微信支付
+你已收款50.00元
 
 ### 微信-纯聊天不该命中
 channel=微信

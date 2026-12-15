@@ -38,6 +38,8 @@ public final class Notify {
         public String merchant = "";
         /** 收款、到账、退款——不是花出去的钱 */
         public boolean incoming;
+        /** 是退款：钱退回来了，要冲减原来那笔支出，而不是简单丢掉 */
+        public boolean refund;
         /** 转账、还款、提现这类资金往来 */
         public boolean transfer;
         /** 按关键词判出来的分类，调用方可以再用「学到的分类」覆盖 */
@@ -54,6 +56,8 @@ public final class Notify {
             "[¥￥]\\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]{1,2})?|[0-9]{1,6}(?:\\.[0-9]{1,2})?)");
     private static final Pattern P_TO = Pattern.compile("向(.{1,40}?)(?:付款|转账|支付)");
     private static final Pattern P_SHOP = Pattern.compile("商户(?:名称)?[:：]?\\s*(.{1,24})");
+    /** 退款通知的写法是「某某旗舰店 已退款50.00元」，商户名在动词前面，和付款的方向相反 */
+    private static final Pattern P_REFUND_SHOP = Pattern.compile("(.{2,20}?)[ \\t]*已?退款");
     /** 银行文案常见：「在XX消费」「收款方：XX」 */
     private static final Pattern P_AT = Pattern.compile("在(.{1,24}?)(?:消费|支付|付款|扣款)");
     private static final Pattern P_PAYEE = Pattern.compile("(?:收款方|对方户名|户名)[:：]?\\s*(.{1,20})");
@@ -76,6 +80,8 @@ public final class Notify {
     static final String[] NOT_SPEND = {"收益", "利息", "积分", "额度", "提额", "优惠券", "立减", "签到", "理财"};
     /** 真的花出去了的动作。用来把「余额宝收益」和「余额宝消费」区分开——两者的关键词都命中「余额宝」 */
     static final String[] SPEND_ACTION = {"消费", "付款", "扣款", "已支付"};
+    /** 退款类。这类不是「又收到一笔钱」，是把原来的支出退回来，要单独记一笔负数 */
+    static final String[] REFUND = {"退款", "退回", "已退"};
 
     private Notify() {
     }
@@ -108,6 +114,7 @@ public final class Notify {
         }
 
         p.hit = true;
+        p.refund = p.incoming && containsAny(body, REFUND);
         p.transfer = containsAny(body, TRANSFER);
         p.merchant = merchantOf(text, s.channel);
         p.category = p.transfer ? Rules.TRANSFER : Rules.classify(p.merchant, s.channel);
@@ -163,6 +170,12 @@ public final class Notify {
 
         m = P_SHOP.matcher(body);
         if (m.find()) return clean(m.group(1));
+
+        m = P_REFUND_SHOP.matcher(body);
+        if (m.find()) {
+            String s = clean(m.group(1));
+            if (s.length() >= 2) return s;
+        }
 
         m = P_AT.matcher(body);
         if (m.find()) {

@@ -60,24 +60,41 @@ public class DetailActivity extends BaseActivity {
 
         String ch = r.channel == null || r.channel.isEmpty() ? "系统" : r.channel;
         String cat = r.category == null || r.category.isEmpty() ? Rules.OTHER : r.category;
+        boolean isRefund = r.kind == 2;
 
-        amount.setText(MainActivity.money(r.cents));
+        amount.setText((isRefund ? "+" : "") + MainActivity.money(r.cents));
         merchant.setText(r.merchant);
         rowTime.setText(full.format(new Date(r.ts)));
         rowCategory.setText(cat + (Rules.isNeed(cat) ? " · 躲不掉" : " · 非必需"));
-        rowSource.setText(ch + " · 付款通知");
+        rowSource.setText(ch + (isRefund ? " · 退款通知" : " · 付款通知"));
 
         StringBuilder st = new StringBuilder();
-        st.append(r.inExpense ? "已保存，计入支出" : "已保存，不计入支出");
+        if (isRefund) {
+            st.append(r.refundOf > 0 ? "退款，已挂到原账" : "退款，没找到原单");
+            st.append(" · 冲减当月支出");
+        } else {
+            st.append(r.inExpense ? "已保存，计入支出" : "已保存，不计入支出");
+            long refunded = Ledger.get(this).refundedOf(r.id);
+            if (refunded > 0) st.append(" · 其中已退 ").append(MainActivity.money(refunded));
+        }
         if (r.suspect) st.append(" · 疑似跨渠道重复");
         if (r.note != null && !r.note.isEmpty()) st.append(" · 有备注");
         rowStatus.setText(st.toString());
 
         rowPlace.setText("本机 · 商户名已加密");
 
-        hint.setText("这笔是从「" + r.channel + "」的付款通知里读出来的，通知到达的那一刻自动记下，"
-                + "不需要你打开这个 App。\n"
-                + "商户名和备注用系统密钥库加密后存在这台手机上，没有上传到任何服务器。\n"
-                + "如果分类不对，下面可以改；同类商户下次会自动归到一起。");
+        if (isRefund) {
+            hint.setText(r.refundOf > 0
+                    ? "这是一笔退款，已经挂到它退回来的那笔消费上。列表里它单独一行（带 + 号），"
+                    + "统计时按负数计入，所以「本月花了多少」不会被多算。\n"
+                    + "如果原账找错了，可以在设置里清掉重导。"
+                    : "这是一笔退款，但没有找到对应的原账（可能隔得太久，或通知里没有商户名）。\n"
+                    + "它仍然会冲减当月的支出合计，只是详情页没法告诉你退的是哪一笔。");
+        } else {
+            hint.setText("这笔是从「" + r.channel + "」的付款通知里读出来的，通知到达的那一刻自动记下，"
+                    + "不需要你打开这个 App。\n"
+                    + "商户名和备注用系统密钥库加密后存在这台手机上，没有上传到任何服务器。\n"
+                    + "如果分类不对，下面可以改；同类商户下次会自动归到一起。");
+        }
     }
 }

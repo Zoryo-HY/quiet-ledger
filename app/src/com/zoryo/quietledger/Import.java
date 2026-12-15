@@ -37,6 +37,8 @@ public final class Import {
         public String orderNo = "";
         /** 0 支出，1 收入，2 不计收支 */
         public int dir;
+        /** 是退款：账单里记成「收入」，但它要冲减原支出，不能当收入丢掉 */
+        public boolean refund;
         /** 0 待新增，1 库里已有同一笔（只补来源），2 疑似重复仍会导入，3 不收这种 */
         public int state;
         /** 给人看的说明 */
@@ -57,6 +59,8 @@ public final class Import {
         public int willAdd;
         public int willMerge;
         public int suspect;
+        /** 退款笔数：不新增消费，只冲减 */
+        public int refund;
         public int badAmount;
         public int badTime;
         public long fromTs, toTs;
@@ -158,6 +162,9 @@ public final class Import {
             if (it.merchant.isEmpty()) it.merchant = "未识别商户";
             it.orderNo = cell(row, cOrder);
             it.dir = dirOf(cell(row, cDir));
+            // 支付宝把退款单列成「类型=退款」，微信则记成「收/支=收入」、商品或备注里写退款。
+            // 两种都是「收入行 + 带退款字样」，所以用这个组合去认，不额外依赖列位置
+            it.refund = it.dir == 1 && (join(row).contains("退款") || join(row).contains("退回"));
 
             // 支付宝的付款时间为空时说明这单没真正付出去，用创建时间兜底
             if (cPay >= 0) {
@@ -190,6 +197,15 @@ public final class Import {
     public static void match(Ledger db, Result r) {
         if (r == null || r.items.isEmpty()) return;
         for (Item it : r.items) {
+            if (it.refund) {
+                // 退款：不新增一笔消费，而是给原账记一笔负数。找原单只是为了让详情页能说清「退的是哪一笔」
+                it.existId = db.findRefundTarget(it.cents, it.merchant, it.ts);
+                it.state = 0;
+                it.why = it.existId > 0 ? "退款，冲减原来的支出" : "退款，没找到原单，直接冲减当月";
+                r.refund++;
+                r.willAdd++;
+                continue;
+            }
             if (it.dir != 0) {
                 it.state = 3;
                 it.why = it.dir == 1 ? "收入，不收" : "不计收支（转账/还款等），不收";
@@ -264,6 +280,16 @@ public final class Import {
                 continue;
             }
             if (it.state != 0 && it.state != 2) continue;
+            if (it.refund) {
+                // 归到原账的分类，这样分类排行里能看见「吃饭」被退回去一部分
+                String cat = it.category;
+                if (it.existId > 0) {
+                    Ledger.Row orig = db.row(it.existId);
+                    if (orig != null && orig.category != null && !orig.category.isEmpty()) cat = orig.category;
+                }
+                if (db.addRefund(it.ts, it.cents, it.channel, it.merchant, cat, it.existId) > 0) n++;
+                continue;
+            }
             long id = db.addImported(it.ts, it.cents, it.channel, it.merchant, it.category,
                     it.dir == 0 ? 0 : 1, it.state == 2, it.orderNo, batchId);
             if (id > 0) n++;

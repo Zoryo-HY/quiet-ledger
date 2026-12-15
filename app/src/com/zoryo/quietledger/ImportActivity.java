@@ -107,7 +107,9 @@ public class ImportActivity extends BaseActivity {
             row.addView(t, new LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.WRAP_CONTENT));
 
             TextView m = new TextView(this);
-            m.setText(it.state == 1 ? it.merchant + "  ·  已存在" : it.merchant);
+            String name = it.state == 1 ? it.merchant + "  ·  已存在" : it.merchant;
+            if (it.refund) name = it.merchant + "  ·  退款";
+            m.setText(name);
             m.setTextColor(it.state == 1 ? getColor(R.color.ink3) : getColor(R.color.ink));
             m.setTextSize(13);
             m.setSingleLine(true);
@@ -116,8 +118,8 @@ public class ImportActivity extends BaseActivity {
             row.addView(m, mp);
 
             TextView a = new TextView(this);
-            a.setText("¥" + String.format(Locale.CHINA, "%.2f", it.cents / 100.0));
-            a.setTextColor(getColor(R.color.ink2));
+            a.setText((it.refund ? "+¥" : "¥") + String.format(Locale.CHINA, "%.2f", it.cents / 100.0));
+            a.setTextColor(it.refund ? getColor(R.color.ink3) : getColor(R.color.ink2));
             a.setTextSize(13);
             row.addView(a, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 

@@ -52,26 +52,30 @@ public final class Export {
                 String note = Crypto.decrypt(c.getString(8));
                 if (note == null) note = "";
                 boolean inExpense = c.getInt(9) == 1;
+                long refundOf = c.getLong(10);
                 String amount = String.format(Locale.CHINA, "%.2f", cents / 100.0);
                 String time = STAMP.format(new Date(ts));
+                // 退款在导出里带负号，别人拿 Excel 一求和就能对上 App 里的净支出
+                String signed = kind == 2 ? "-" + amount : amount;
 
                 if (csv) {
                     sb.append(q(time)).append(',')
-                            .append(kind == 1 ? "往来" : "支出").append(',')
-                            .append(amount).append(',')
+                            .append(kind == 1 ? "往来" : kind == 2 ? "退款" : "支出").append(',')
+                            .append(signed).append(',')
                             .append(q(channel == null ? "" : channel)).append(',')
                             .append(q(merchant)).append(',')
                             .append(q(category == null ? "" : category)).append(',')
-                            .append(inExpense ? "是" : "否").append(',')
+                            .append(kind == 2 ? "冲减" : (inExpense ? "是" : "否")).append(',')
                             .append(q(note)).append('\n');
                 } else {
                     if (n > 0) sb.append(",\n");
                     sb.append("    {\"time\": \"").append(js(time))
-                            .append("\", \"amount\": ").append(amount)
+                            .append("\", \"amount\": ").append(signed)
                             .append(", \"channel\": \"").append(js(channel == null ? "" : channel))
                             .append("\", \"merchant\": \"").append(js(merchant))
                             .append("\", \"category\": \"").append(js(category == null ? "" : category))
                             .append("\", \"kind\": ").append(kind)
+                            .append(", \"refund_of\": ").append(refundOf)
                             .append(", \"in_expense\": ").append(inExpense)
                             .append(", \"note\": \"").append(js(note))
                             .append("\", \"suspect\": ").append(suspect == 1).append('}');

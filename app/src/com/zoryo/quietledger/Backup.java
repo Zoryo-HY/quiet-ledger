@@ -71,6 +71,9 @@ public final class Backup {
             o.put("s", r.suspect ? 1 : 0);
             o.put("n", r.note == null ? "" : r.note);
             o.put("e", r.inExpense ? 1 : 0);
+            // i 是原库里的 id，r 是退款指向的原账 id。恢复时 id 会重排，靠这两个字段把关联接回去
+            o.put("i", r.id);
+            o.put("r", r.refundOf);
             ra.put(o);
         }
         JSONArray la = new JSONArray();
@@ -167,7 +170,7 @@ public final class Backup {
         if (ra != null) {
             for (int i = 0; i < ra.length(); i++) {
                 JSONObject o = ra.getJSONObject(i);
-                rows.add(new Ledger.Row(0,
+                rows.add(new Ledger.Row(o.optLong("i", 0),
                         o.optLong("t"),
                         o.optInt("c"),
                         o.optString("ch", ""),
@@ -176,7 +179,8 @@ public final class Backup {
                         o.optInt("k", 0),
                         o.optInt("s", 0) == 1,
                         o.optString("n", ""),
-                        o.optInt("e", 1) == 1));
+                        o.optInt("e", 1) == 1,
+                        o.optLong("r", 0)));
             }
         }
         List<String[]> learned = new ArrayList<>();
