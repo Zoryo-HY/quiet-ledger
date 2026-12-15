@@ -1581,14 +1581,14 @@ public class Ledger extends SQLiteOpenHelper {
     public static final String DEMO_SIG = "demo-";
 
     /**
-     * 旧版示例留下的清单。那时候插入还不带标记，只能按「商户 + 金额」认。
-     * 只用于一次性的过渡清理：新版插入的示例都带 demo- 前缀，直接认前缀。
+     * 旧版示例留下的商户名清单。那时候插入还不带标记，只能靠特征认。
+     * 只列商户名不列金额：旧版 seed 改过几次（中国移动一度是 50.00，后来是 58.00），
+     * 拿金额当条件必然漏。
      */
-    private static final String[] LEGACY_DEMO = {
-            "瑞幸咖啡|990", "美团外卖|2350", "蜜雪冰城|500", "郑州地铁|400",
-            "滴滴出行|1860", "校园超市|3600", "淘宝|12900", "京东|7900",
-            "奥斯卡影城|4500", "张仲景大药房|3850", "当当图书|6800", "海底捞|16800",
-            "房租|120000", "中国移动|5800", "爱奇艺会员|2500",
+    private static final String[] LEGACY_DEMO_NAMES = {
+            "瑞幸咖啡", "美团外卖", "蜜雪冰城", "郑州地铁", "滴滴出行", "校园超市",
+            "淘宝", "京东", "奥斯卡影城", "张仲景大药房", "当当图书", "海底捞",
+            "房租", "中国移动", "爱奇艺会员",
     };
 
     /** 一条待删的示例 */
@@ -1606,14 +1606,27 @@ public class Ledger extends SQLiteOpenHelper {
         }
     }
 
-    /** 找出现在算示例的记录：新版带 demo- 前缀，旧版按清单认 */
+    /**
+     * 找出现在算示例的记录：新版带 demo- 前缀，旧版靠「没有内容指纹 + 只被通知见过」认。
+     *
+     * <p>这个判据是有原因的。真实通知入库时一定带内容指纹（sig），恢复备份的账来源是
+     * restored、手记是 manual、账单是 bill——三者都不满足「sig 为空且只有 notification
+     * 一条来源」。旧版示例正是走 add() 插进去的，所以刚好落在这个缝里。
+     *
+     * <p>列表里最早用的是「sig 为空 + 商户金额命中清单」，那是错的：恢复备份不恢复 sig，
+     * 用户从旧手机带过来的真实账全是空 sig，一旦商户金额撞上清单就会被当成示例删掉。
+     * 换成来源判据之后，再叠一层商户名清单兜底，防极早期版本没有指纹的真实通知被误认。
+     */
     public List<DemoHit> findDemo() {
         List<DemoHit> out = new ArrayList<>();
-        // 手记的账没有 sig，商户和金额完全可能撞上清单里那一项（比如自己补一笔「淘宝 129」）。
-        // addManual 一律把渠道写成「手动」，所以用它当排除条件，把误删压到几乎为零。
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT _id, merchant, cents, ts, sig FROM txn " +
-                        "WHERE (sig LIKE ? OR sig IS NULL) AND (channel IS NULL OR channel<>'手动')",
+                "SELECT t._id, t.merchant, t.cents, t.ts, t.sig FROM txn t "
+                        + "WHERE t.sig LIKE ? "
+                        + "   OR (t.sig IS NULL "
+                        + "       AND EXISTS (SELECT 1 FROM transaction_sources s "
+                        + "                   WHERE s.txn_id=t._id AND s.source='notification') "
+                        + "       AND NOT EXISTS (SELECT 1 FROM transaction_sources s "
+                        + "                       WHERE s.txn_id=t._id AND s.source<>'notification'))",
                 new String[]{DEMO_SIG + "%"});
         try {
             while (c.moveToNext()) {
@@ -1623,9 +1636,10 @@ public class Ledger extends SQLiteOpenHelper {
                 boolean hit = c.getString(4) != null;
                 String m = Crypto.decrypt(c.getString(1));
                 if (!hit && m != null) {
-                    String k = m + "|" + cents;
-                    for (String p : LEGACY_DEMO) {
-                        if (p.equals(k)) {
+                    // 来源已经限死在「只有通知见过」，这里再用商户名兜一层，
+                    // 防止极早期版本签名机制还没上线时的真实通知被误认
+                    for (String p : LEGACY_DEMO_NAMES) {
+                        if (p.equals(m)) {
                             hit = true;
                             break;
                         }
