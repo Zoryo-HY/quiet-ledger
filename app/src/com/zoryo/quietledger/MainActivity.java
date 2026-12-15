@@ -59,6 +59,8 @@ public class MainActivity extends BaseActivity {
         nextMonth.setOnClickListener(v -> shiftMonth(1));
 
         findViewById(R.id.openSettings).setOnClickListener(v -> openSettings());
+        findViewById(R.id.openSearch).setOnClickListener(v ->
+                startActivity(new Intent(this, SearchActivity.class)));
         findViewById(R.id.tabSettings).setOnClickListener(v -> openSettings());
         findViewById(R.id.tabCategory).setOnClickListener(v ->
                 startActivity(new Intent(this, CategoryActivity.class)));

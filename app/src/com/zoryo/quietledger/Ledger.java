@@ -1026,6 +1026,74 @@ public class Ledger extends SQLiteOpenHelper {
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs), String.valueOf(limit)});
     }
 
+    /**
+     * 搜索。
+     *
+     * <p>商户名和备注在库里是密文，SQL 的 LIKE 用不上，关键词只能先拉进内存再逐个解密比对。
+     * 其余条件（时间、金额、分类、是否待关联退款）全部交给 SQL，能少拉一条是一条。
+     * 账目在几千笔量级，这个折中是划算的；真到十万笔再考虑建一张搜索用的派生表。
+     *
+     * @param fromTs      起点（含），0 表示不限
+     * @param toTs        终点（不含），0 或 Long.MAX_VALUE 表示不限
+     * @param minCents    金额下限（含），负数表示不限
+     * @param maxCents    金额上限（含），负数表示不限
+     * @param category    分类，null 或空表示不限
+     * @param keyword     关键词，匹配商户名或备注，null 或空表示不限
+     * @param pendingOnly 只看待关联原单的退款
+     */
+    public List<Row> search(long fromTs, long toTs, long minCents, long maxCents,
+                            String category, String keyword, boolean pendingOnly, int limit) {
+        StringBuilder sql = new StringBuilder("SELECT " + COLS + " FROM txn WHERE 1=1");
+        List<String> args = new ArrayList<>();
+        if (fromTs > 0) {
+            sql.append(" AND ts>=?");
+            args.add(String.valueOf(fromTs));
+        }
+        if (toTs > 0 && toTs != Long.MAX_VALUE) {
+            sql.append(" AND ts<?");
+            args.add(String.valueOf(toTs));
+        }
+        if (minCents >= 0) {
+            sql.append(" AND cents>=?");
+            args.add(String.valueOf(minCents));
+        }
+        if (maxCents >= 0) {
+            sql.append(" AND cents<=?");
+            args.add(String.valueOf(maxCents));
+        }
+        if (category != null && !category.isEmpty()) {
+            sql.append(" AND category=?");
+            args.add(category);
+        }
+        if (pendingOnly) {
+            // 退款行里 refund_of=0 的就是还没对上原单的那些
+            sql.append(" AND kind=2 AND refund_of=0");
+        }
+        sql.append(" ORDER BY ts DESC LIMIT ?");
+        args.add(String.valueOf(limit));
+
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
+        List<Row> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(sql.toString(), args.toArray(new String[0]));
+        try {
+            while (c.moveToNext()) {
+                String m = Crypto.decrypt(c.getString(4));
+                String n = Crypto.decrypt(c.getString(8));
+                String merchant = m == null ? "已加密" : m;
+                if (!kw.isEmpty()) {
+                    String hay = (merchant + "\u0001" + (n == null ? "" : n)).toLowerCase(Locale.ROOT);
+                    if (!hay.contains(kw)) continue;
+                }
+                out.add(new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3), merchant,
+                        c.getString(5), c.getInt(6), c.getInt(7) == 1, n,
+                        c.getInt(9) == 1, c.getLong(10), c.getInt(11), c.getInt(12)));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
     /** 一笔的完整内容，商户与备注已解密 */
     public static final class Row {
         public final long id;

@@ -44,6 +44,12 @@
             android:label="记录详情" />
 
         <activity
+            android:name=".SearchActivity"
+            android:exported="false"
+            android:label="搜索"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ImportActivity"
             android:exported="false"
             android:label="导入账单"

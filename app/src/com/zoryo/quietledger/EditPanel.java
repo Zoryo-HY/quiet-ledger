@@ -2,13 +2,16 @@ package com.zoryo.quietledger;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 /**
  * 长按任何一笔弹出的编辑面板：改分类、写备注、决定算不算支出。
- * 首页和详情页共用同一套，避免两份行为跑偏。
+ * 首页、分析页、搜索页共用同一套，避免几份行为跑偏。
  */
 final class EditPanel {
 
@@ -19,32 +22,84 @@ final class EditPanel {
     private EditPanel() {
     }
 
+    /**
+     * 面板用自定义 View 画，不用 {@code setItems}。
+     *
+     * <p>原来用的是 {@code setMessage} + {@code setItems}：摘要和四个操作项本该一上一下
+     * 摆在同一个对话框里，实测下面那一摞被挤成零高度——对话框只剩摘要和「关闭」，
+     * 改分类、改商户名一个都点不到。这是 AlertDialog 内部两个控件抢同一份高度导致的，
+     * 换主题也救不回来。自己画一列，谁也挤不着谁。
+     */
     static void show(final Activity act, final long id, final String merchant, final String category,
                      final String note, final boolean inExpense, final OnChange cb) {
-        String state = "分类：" + category
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(act, 22);
+        box.setPadding(pad, dp(act, 6), pad, 0);
+
+        TextView state = new TextView(act);
+        state.setText("分类：" + category
                 + "\n商户：" + (Rules.merchantUnknown(merchant) ? "还没认出来" : merchant)
                 + "\n备注：" + (note == null || note.isEmpty() ? "（空）" : note)
-                + "\n计入支出：" + (inExpense ? "是" : "否");
-        String[] items = {"改分类", "改商户名", "写备注", inExpense ? "不算支出" : "算作支出"};
-        new AlertDialog.Builder(act)
+                + "\n计入支出：" + (inExpense ? "是" : "否"));
+        state.setTextSize(13f);
+        state.setTextColor(act.getColor(R.color.ink2));
+        state.setLineSpacing(dp(act, 4), 1f);
+        box.addView(state);
+
+        final String[] items = {"改分类", "改商户名", "写备注", inExpense ? "不算支出" : "算作支出"};
+        final Runnable[] actions = {
+                () -> fixCategory(act, id, merchant, category, cb),
+                () -> fixMerchant(act, id, merchant, cb),
+                () -> editNote(act, id, note, cb),
+                () -> {
+                    Ledger.get(act).setInExpense(id, !inExpense);
+                    cb.onChanged();
+                    Toast.makeText(act, inExpense ? "已设为不计入支出" : "已设为计入支出",
+                            Toast.LENGTH_SHORT).show();
+                },
+        };
+
+        final AlertDialog[] ref = new AlertDialog[1];
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            box.addView(actionRow(act, items[i], v -> {
+                ref[0].dismiss();
+                actions[idx].run();
+            }));
+        }
+
+        ref[0] = new AlertDialog.Builder(act)
                 .setTitle(Rules.merchantLabel(merchant))
-                .setMessage(state)
-                .setItems(items, (d, which) -> {
-                    if (which == 0) {
-                        fixCategory(act, id, merchant, category, cb);
-                    } else if (which == 1) {
-                        fixMerchant(act, id, merchant, cb);
-                    } else if (which == 2) {
-                        editNote(act, id, note, cb);
-                    } else {
-                        Ledger.get(act).setInExpense(id, !inExpense);
-                        cb.onChanged();
-                        Toast.makeText(act, inExpense ? "已设为不计入支出" : "已设为计入支出",
-                                Toast.LENGTH_SHORT).show();
-                    }
-                })
+                .setView(box)
                 .setNegativeButton("关闭", null)
-                .show();
+                .create();
+        ref[0].show();
+    }
+
+    /** 一行可点的操作 + 上方那条发丝线 */
+    private static View actionRow(Activity act, String text, View.OnClickListener click) {
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        View line = new View(act);
+        line.setBackgroundColor(act.getColor(R.color.line));
+        wrap.addView(line, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1));
+
+        TextView t = new TextView(act);
+        t.setText(text);
+        t.setTextSize(15f);
+        t.setTextColor(act.getColor(R.color.ink));
+        t.setPadding(0, dp(act, 14), 0, dp(act, 14));
+        wrap.addView(t);
+
+        wrap.setOnClickListener(click);
+        return wrap;
+    }
+
+    private static int dp(Activity act, int v) {
+        return Math.round(v * act.getResources().getDisplayMetrics().density);
     }
 
     /**

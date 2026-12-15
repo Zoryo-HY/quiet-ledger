@@ -49,6 +49,19 @@
                     android:layout_weight="1" />
 
                 <TextView
+                    android:id="@+id/openSearch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="搜索"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.12"
+                    android:paddingLeft="2dp"
+                    android:paddingRight="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp" />
+
+                <TextView
                     android:id="@+id/openSettings"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
