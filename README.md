@@ -78,7 +78,7 @@
 
 ## 装到手机上
 
-安装包在 `app/QuietLedger-v1.8.4.apk`，约 174 KB。也可以直接从 [Releases](https://github.com/Zoryo-HY/quiet-ledger/releases/latest) 下载最新版。
+安装包在 `app/QuietLedger-v1.8.5.apk`，约 174 KB。也可以直接从 [Releases](https://github.com/Zoryo-HY/quiet-ledger/releases/latest) 下载最新版。
 
 1. 传到手机，点开安装，按提示允许「安装未知来源应用」
 2. 打开 App，点首页顶部的提示条，把「无感记账」的通知使用权打开
