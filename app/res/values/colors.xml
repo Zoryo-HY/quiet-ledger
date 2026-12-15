@@ -13,4 +13,8 @@
     <color name="amber">#FFB7791F</color>
     <color name="amber_soft">#FFFCF3E3</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- 图标用：墨底、暖纸、赭金 -->
+    <color name="icon_bg">#FF16181A</color>
+    <color name="icon_paper">#FFFAF9F7</color>
+    <color name="icon_gold">#FFC9A227</color>
 </resources>

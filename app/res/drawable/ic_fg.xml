@@ -1,13 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  前景层：两页错位的账本，前页暖纸白、后页赭金，前页压三道账目线。
+  主体全部落在 108 视口中间 72x72 的安全区里（18~90），四周留白，系统裁什么形状都不会切到内容。
+  不用位图，任意分辨率都不糊。
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:pathData="M40,34 L54,52 M68,34 L54,52 M54,52 L54,78 M42,61 L66,61 M42,69 L66,69"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="7"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-7">
+
+        <!-- 后页：赭金，向右上错开 -->
+        <path
+            android:fillColor="@color/icon_gold"
+            android:pathData="M47,32 a5,5 0 0 1 5,-5 h20 a5,5 0 0 1 5,5 v33 a5,5 0 0 1 -5,5 h-20 a5,5 0 0 1 -5,-5 z" />
+
+        <!-- 前页：暖纸白 -->
+        <path
+            android:fillColor="@color/icon_paper"
+            android:pathData="M31,41 a5,5 0 0 1 5,-5 h20 a5,5 0 0 1 5,5 v36 a5,5 0 0 1 -5,5 h-20 a5,5 0 0 1 -5,-5 z" />
+
+        <!-- 三道账目线 -->
+        <path
+            android:pathData="M38,51 L54,51 M38,60 L54,60 M38,69 L48,69"
+            android:strokeColor="@color/icon_bg"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round" />
+    </group>
 </vector>
