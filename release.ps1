@@ -42,6 +42,16 @@ if (-not (Test-Path $built)) { throw "apk missing: $built" }
 $asset = Join-Path $app "build\quietledger-v$Ver.apk"
 Copy-Item -LiteralPath $built -Destination $asset -Force
 
+# 同时放一份进仓库的 dist/，让 jsDelivr 能取到。
+# GitHub 的 release 下载域名（objects.githubusercontent.com）在国内经常连不上，
+# App 内更新会卡在下载。jsDelivr 走国内 CDN，是那条路不通时的备用通道。
+$dist = Join-Path $root "dist"
+New-Item -ItemType Directory -Force -Path $dist | Out-Null
+Copy-Item -LiteralPath $built -Destination (Join-Path $dist "quietledger.apk") -Force
+$verFile = Join-Path $dist "version.txt"
+Set-Content -LiteralPath $verFile -Value $Ver -Encoding utf8 -NoNewline
+Write-Host "    dist/quietledger.apk staged"
+
 Write-Host "[2/5] commit"
 Set-Location -LiteralPath $root
 & $git add -A

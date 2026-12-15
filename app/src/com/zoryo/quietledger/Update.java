@@ -187,77 +187,118 @@ public final class Update {
         act.runOnUiThread(r);
     }
 
-    /** 下载后用系统安装器打开，需要用户点一次「安装」 */
-    public static void downloadAndInstall(final Activity act, String url) {
-        DownloadManager dm = (DownloadManager) act.getSystemService(Context.DOWNLOAD_SERVICE);
-        if (dm == null) {
-            Toast.makeText(act, "系统下载服务不可用", Toast.LENGTH_LONG).show();
-            return;
-        }
-        try {
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-            req.setTitle("无感记账 更新");
-            req.setMimeType("application/vnd.android.package-archive");
-            req.setDestinationInExternalFilesDir(act, null, "quietledger-update.apk");
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            final long id = dm.enqueue(req);
+    /**
+ * 下载。**一个地址不够**：GitHub 的 release 文件走 objects.githubusercontent.com，
+ * 国内网络经常连不上，用户看到的就是「下载不动」。
+ * 所以按 jsDelivr（国内 CDN，读仓库里的 dist/quietledger.apk）→ 代理 → 官方 的顺序挨个试，
+ * 前一个失败立刻换下一个，全失败才让用户手动下。
+ */
+public static void downloadAndInstall(final Activity act, final String tag, final String officialUrl) {
+    final java.util.List<String> urls = sources(tag, officialUrl);
+    tryAt(act, urls, 0);
+}
+
+/** 备用下载地址，按「国内可用的可能性」排序 */
+static java.util.List<String> sources(String tag, String official) {
+    java.util.List<String> out = new java.util.ArrayList<>();
+    // 仓库里留了一份 dist/quietledger.apk，jsDelivr 走国内 CDN，比 GitHub 稳
+    if (tag != null && !tag.isEmpty()) {
+        out.add("https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + tag + "/dist/quietledger.apk");
+    }
+    if (official != null && official.startsWith("https://github.com/")) {
+        out.add("https://ghfast.top/" + official);
+    }
+    if (official != null && !official.isEmpty()) out.add(official);
+    return out;
+}
+
+private static void tryAt(final Activity act, final java.util.List<String> urls, final int idx) {
+    if (idx >= urls.size()) {
+        offerManual(act, "试了 " + urls.size() + " 个地址都没下成，网络可能把 GitHub 和镜像一起挡了。");
+        return;
+    }
+    DownloadManager dm = (DownloadManager) act.getSystemService(Context.DOWNLOAD_SERVICE);
+    if (dm == null) {
+        Toast.makeText(act, "系统下载服务不可用", Toast.LENGTH_LONG).show();
+        return;
+    }
+    try {
+        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(urls.get(idx)));
+        req.setTitle("无感记账 更新");
+        req.setMimeType("application/vnd.android.package-archive");
+        // 每个源的临时文件分开存，免得上一半的残包被当成下好的
+        req.setDestinationInExternalFilesDir(act, null, "quietledger-update-" + idx + ".apk");
+        req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+        final long id = dm.enqueue(req);
+        if (idx == 0) {
             Toast.makeText(act, "开始下载，完成后会自动弹出安装", Toast.LENGTH_SHORT).show();
-            poll(act, dm, id, 0);
-        } catch (Exception e) {
-            offerManual(act, "下载没能开始（" + e.getClass().getSimpleName() + "）");
+        } else {
+            Toast.makeText(act, "这个地址不行，换一个继续下", Toast.LENGTH_SHORT).show();
         }
+        poll(act, dm, id, 0, () -> {
+            dm.remove(id);
+            tryAt(act, urls, idx + 1);
+        });
+    } catch (Exception e) {
+        tryAt(act, urls, idx + 1);
     }
+}
 
-    private static void poll(final Activity act, final DownloadManager dm, final long id, final int tries) {
-        if (tries > 300) {
-            Toast.makeText(act, "下载太久，去通知栏看看进度", Toast.LENGTH_LONG).show();
-            return;
-        }
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            DownloadManager.Query q = new DownloadManager.Query().setFilterById(id);
-            android.database.Cursor c = null;
-            try {
-                c = dm.query(q);
-                if (c != null && c.moveToFirst()) {
-                    int status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                        install(act, dm, id);
-                        return;
-                    }
-                    if (status == DownloadManager.STATUS_FAILED) {
-                        offerManual(act, "系统下载器报告失败，通常是网络把 GitHub 的下载域名挡了。");
-                        return;
-                    }
-                }
-            } catch (Exception ignored) {
-            } finally {
-                if (c != null) c.close();
-            }
-            poll(act, dm, id, tries + 1);
-        }, 800);
+private static void poll(final Activity act, final DownloadManager dm, final long id,
+                         final int tries, final Runnable onFail) {
+    // 一百多 KB 正常几秒就完。等到 60 秒还没好，多半是连上了但不给数据，别耗着
+    if (tries > 75) {
+        onFail.run();
+        return;
     }
-
-    private static void install(Activity act, DownloadManager dm, long id) {
+    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+        DownloadManager.Query q = new DownloadManager.Query().setFilterById(id);
+        android.database.Cursor c = null;
         try {
-            if (Build.VERSION.SDK_INT >= 26 && !act.getPackageManager().canRequestPackageInstalls()) {
-                Toast.makeText(act, "请允许本项目安装应用，再回来点一次检查更新", Toast.LENGTH_LONG).show();
-                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + act.getPackageName()));
-                act.startActivity(i);
-                return;
+            c = dm.query(q);
+            if (c != null && c.moveToFirst()) {
+                int status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    if (install(act, dm, id)) return;
+                    onFail.run();
+                    return;
+                }
+                if (status == DownloadManager.STATUS_FAILED) {
+                    onFail.run();
+                    return;
+                }
             }
-            Uri apk = dm.getUriForDownloadedFile(id);
-            if (apk == null) {
-                Toast.makeText(act, "找不到下载好的安装包", Toast.LENGTH_LONG).show();
-                return;
-            }
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(apk, "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            act.startActivity(i);
-        } catch (Exception e) {
-            Toast.makeText(act, "打不开安装器：" + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.close();
         }
+        poll(act, dm, id, tries + 1, onFail);
+    }, 800);
+}
+
+/** 打开系统安装器。返回 false 表示这个包没法用，该换个源重下 */
+private static boolean install(Activity act, DownloadManager dm, long id) {
+    try {
+        if (Build.VERSION.SDK_INT >= 26 && !act.getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(act, "请允许本项目安装应用，再回来点一次检查更新", Toast.LENGTH_LONG).show();
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + act.getPackageName()));
+            act.startActivity(i);
+            return true;
+        }
+        Uri apk = dm.getUriForDownloadedFile(id);
+        if (apk == null) {
+            return false;
+        }
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(apk, "application/vnd.android.package-archive");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        act.startActivity(i);
+        return true;
+    } catch (Exception e) {
+        Toast.makeText(act, "打不开安装器：" + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+        return false;
     }
+}
 }

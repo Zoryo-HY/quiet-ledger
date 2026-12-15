@@ -213,7 +213,7 @@ public class SettingsActivity extends BaseActivity {
                         .setTitle("发现新版本 " + version)
                         .setMessage(msg + "\n\n下载后系统会弹出安装界面，点一下「安装」即可覆盖旧版，账不会丢。")
                         .setNegativeButton("以后再说", null)
-                        .setPositiveButton("下载并安装", (d, w) -> Update.downloadAndInstall(SettingsActivity.this, url))
+                        .setPositiveButton("下载并安装", (d, w) -> Update.downloadAndInstall(SettingsActivity.this, version, url))
                         .show();
             }
 
