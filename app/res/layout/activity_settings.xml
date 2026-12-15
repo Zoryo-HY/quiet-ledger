@@ -124,6 +124,25 @@
                     android:textSize="11sp"
                     android:layout_marginTop="3dp" />
 
+                <!-- 采集链路的两端分开说：收到通知是一件事，把它读成账是另一件事 -->
+                <TextView
+                    android:id="@+id/lastOk"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="最近一次记成账：还没有"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:layout_marginTop="3dp" />
+
+                <TextView
+                    android:id="@+id/lastFail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="最近一次读不出来：没有"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:layout_marginTop="3dp" />
+
                 <TextView
                     android:id="@+id/btnOpenPerm"
                     android:layout_width="wrap_content"

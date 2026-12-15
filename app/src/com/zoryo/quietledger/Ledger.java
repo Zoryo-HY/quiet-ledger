@@ -923,6 +923,24 @@ public class Ledger extends SQLiteOpenHelper {
         return scalar("SELECT MAX(ts) FROM probe");
     }
 
+    /** 最近一次解析失败的时间。0 表示从来没失败过（或还没收到过通知） */
+    public long lastFailTs() {
+        return scalar("SELECT MAX(ts) FROM probe WHERE ok=0");
+    }
+
+    /** 最近一次失败的原因，没失败过返回空串。自检页用来指着说「就这一条读不出来」 */
+    public String lastFailReason() {
+        String s = "";
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT reason FROM probe WHERE ok=0 ORDER BY _id DESC LIMIT 1", null);
+        try {
+            if (c.moveToFirst()) s = c.getString(0);
+        } finally {
+            c.close();
+        }
+        return s == null ? "" : s;
+    }
+
     /** 今天收到几条通知、其中记成几笔 */
     public int[] todayCounts(long todayStart) {
         SQLiteDatabase db = getReadableDatabase();

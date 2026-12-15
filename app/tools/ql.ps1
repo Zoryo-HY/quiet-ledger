@@ -6,7 +6,7 @@
 # 用法：
 #   pwsh -NoProfile -ExecutionPolicy Bypass -File ql.ps1 <命令> [参数]
 #
-#   ql.ps1 test                      跑两套桌面自测（通知解析 + 账单解析）
+#   ql.ps1 test                      跑四套桌面自测（通知 / 账单 / 数据库迁移 / 备份契约）
 #   ql.ps1 build 1.8.3               编译，versionCode 自动按规则算好
 #   ql.ps1 release 1.8.3 "更新说明"  发版（要求更新日志里已有 ### v1.8.3 段）
 #   ql.ps1 status                    当前版本 / git 状态 / 线上最新 release
@@ -28,6 +28,7 @@ $Tools  = Join-Path $App "tools"
 $Adb    = "C:\Users\24644\AndroidDev\sdk\platform-tools\adb.exe"
 $Git    = "C:\Program Files\Git\cmd\git.exe"
 $Gh     = "C:\Program Files\GitHub CLI\gh.exe"
+$Py     = "C:\Users\24644\AppData\Local\Python\bin\python.exe"
 
 # versionCode 规则：major*10000 + minor*1000 + patch，build.ps1 要求严格大于推算值，所以 +1
 function Get-VCode([string]$ver) {
@@ -48,8 +49,14 @@ switch ($Cmd) {
             Write-Host "`n== 账单解析 ==" -ForegroundColor Cyan
             & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tools "run-import-test.ps1")
             if ($LASTEXITCODE -ne 0) { throw "账单解析自测失败" }
+            Write-Host "`n== 数据库迁移 ==" -ForegroundColor Cyan
+            & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tools "run-migrate-test.ps1")
+            if ($LASTEXITCODE -ne 0) { throw "数据库迁移自测失败" }
+            Write-Host "`n== 备份字段契约 ==" -ForegroundColor Cyan
+            & $Py (Join-Path $Tools "backup_test.py")
+            if ($LASTEXITCODE -ne 0) { throw "备份字段契约检查失败" }
         } finally { Pop-Location }
-        Write-Host "`n两套自测都过了。" -ForegroundColor Green
+        Write-Host "`n四套自测都过了。" -ForegroundColor Green
     }
 
     "build" {

@@ -78,16 +78,13 @@ public abstract class BaseActivity extends Activity {
     }
 
     /**
-     * 1.6.1 起暂时开放截屏与任务预览，方便截图反馈问题。
-     * 改回 false 即恢复原来的「遮挡」行为（会重新读 secure 偏好）。
+     * 1.6.1 起为了截图反馈问题，这里是写死的「开放」。v1.8.6 起改成读偏好：
+     * 设置页的开关恢复可用，默认仍然遮挡（secure=true）。
+     *
+     * <p>为什么默认遮挡：账目明细出现在任务切换器的缩略图里，是实打实的泄露；
+     * 而截图只是「不方便」，不是「做不到」——用户随时能在设置里关掉。
      */
-    private static final boolean ALLOW_SCREENSHOT = true;
-
     protected void applySecure() {
-        if (ALLOW_SCREENSHOT) {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            return;
-        }
         SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
         if (sp.getBoolean("secure", true)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

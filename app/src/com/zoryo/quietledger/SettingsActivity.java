@@ -35,6 +35,7 @@ public class SettingsActivity extends BaseActivity {
     private static final int REQ_IMPORT = 1005;
 
     private TextView chanBadge, dbInfo, verText, verBadge, btnCheck, lastNotif, todayStat;
+    private TextView lastOkText, lastFailText;
     private Switch swSecure;
     /** 备份口令只在这一小段时间里拿着，写完文件立刻清掉 */
     private String pendingPwd;
@@ -52,6 +53,8 @@ public class SettingsActivity extends BaseActivity {
         btnCheck = findViewById(R.id.btnCheck);
         lastNotif = findViewById(R.id.lastNotif);
         todayStat = findViewById(R.id.todayStat);
+        lastOkText = findViewById(R.id.lastOk);
+        lastFailText = findViewById(R.id.lastFail);
 
         findViewById(R.id.btnProbe).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("最近解析明细")
@@ -75,12 +78,15 @@ public class SettingsActivity extends BaseActivity {
 
         SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
         swSecure.setChecked(sp.getBoolean("secure", true));
-        // 1.6.1 暂时开放截屏，这一项先置灰，恢复时把这几行连同 BaseActivity 的
-        // ALLOW_SCREENSHOT 一起改回去即可
-        swSecure.setEnabled(false);
+        // 开关恢复可用：截图与否交给用户自己决定，而不是写死在代码里。
+        // 默认仍然是「遮挡」——账目明细在任务切换器里被别人看到，比不方便截图更值得防。
+        // 需要截图反馈问题时，在这里临时关掉。
+        swSecure.setEnabled(true);
         swSecure.setOnCheckedChangeListener((btn, checked) -> {
             sp.edit().putBoolean("secure", checked).apply();
             applySecure();
+            Toast.makeText(this, checked ? "已禁止截屏" : "已允许截屏（反馈完记得开回来）",
+                    Toast.LENGTH_SHORT).show();
         });
 
         findViewById(R.id.btnExportCsv).setOnClickListener(v -> startExport(true));
@@ -162,6 +168,28 @@ public class SettingsActivity extends BaseActivity {
             todayStat.setText("今天还没收到支付类通知");
         } else {
             todayStat.setText("今天收到 " + t[0] + " 条支付类通知，记成 " + t[1] + " 笔");
+        }
+
+        // 授权只是第一道门。「收到了通知」和「把它读成了账」是两件事，分开说，
+        // 免得用户看到「已授权」就以为一切正常，其实每条都解析失败。
+        long lastOk = db.lastCapturedTs();
+        lastOkText.setText(lastOk <= 0
+                ? "最近一次记成账：还没有"
+                : "最近一次记成账：" + MainActivity.ago(lastOk));
+
+        long lastFail = db.lastFailTs();
+        if (lastFail <= 0) {
+            lastFailText.setText("最近一次读不出来：没有");
+        } else {
+            String why = db.lastFailReason();
+            lastFailText.setText("最近一次读不出来：" + MainActivity.ago(lastFail)
+                    + (why.isEmpty() ? "" : "（" + why + "）"));
+        }
+
+        // 授权了却一条通知都没收到，多半是厂商系统把服务停了，这时候该提示去看一眼
+        if (on && lastAny <= 0) {
+            lastNotif.setText("最后一条通知：一条都没收到过。授权了却收不到，"
+                    + "通常是被系统「省电策略」停掉了，去电池设置里允许后台运行");
         }
     }
 
