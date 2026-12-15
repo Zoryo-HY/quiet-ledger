@@ -19,9 +19,10 @@ import java.util.Locale;
 /** 支出结构：一眼看出这个月的钱主要花在哪类上 */
 public class CategoryActivity extends Activity {
 
-    private TextView monthLabel, total, subtitle, legendNeed, legendFlex, insight;
+    private TextView monthLabel, total, subtitle, legendNeed, legendFlex, insight, prevMonth, nextMonth;
     private View segNeed, segFlex;
     private LinearLayout catList;
+    private int monthOffset;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -29,6 +30,8 @@ public class CategoryActivity extends Activity {
         setContentView(R.layout.activity_category);
 
         monthLabel = findViewById(R.id.monthLabel);
+        prevMonth = findViewById(R.id.prevMonth);
+        nextMonth = findViewById(R.id.nextMonth);
         total = findViewById(R.id.total);
         subtitle = findViewById(R.id.subtitle);
         legendNeed = findViewById(R.id.legendNeed);
@@ -41,6 +44,17 @@ public class CategoryActivity extends Activity {
         findViewById(R.id.tabDetail).setOnClickListener(v -> finish());
         findViewById(R.id.tabSettings).setOnClickListener(v ->
                 startActivity(new Intent(this, SettingsActivity.class)));
+
+        prevMonth.setOnClickListener(v -> shiftMonth(-1));
+        nextMonth.setOnClickListener(v -> shiftMonth(1));
+    }
+
+    private void shiftMonth(int delta) {
+        int next = monthOffset + delta;
+        if (next > 0) return;
+        monthOffset = next;
+        getSharedPreferences("app", MODE_PRIVATE).edit().putInt("month_offset", monthOffset).apply();
+        refresh();
     }
 
     @Override
@@ -56,13 +70,19 @@ public class CategoryActivity extends Activity {
     }
 
     private void refresh() {
-        long now = System.currentTimeMillis();
-        long from = monthStart(now);
+        monthOffset = getSharedPreferences("app", MODE_PRIVATE).getInt("month_offset", 0);
+        if (monthOffset > 0) monthOffset = 0;
 
-        monthLabel.setText((monthOf(now)) + " 月 · 支出结构");
+        long from = Range.start(monthOffset);
+        long to = Range.end(monthOffset);
+        String label = Range.label(monthOffset);
+
+        monthLabel.setText(Range.title(monthOffset) + " · 支出结构");
+        nextMonth.setEnabled(monthOffset < 0);
+        nextMonth.setAlpha(monthOffset < 0 ? 1f : 0.35f);
 
         Ledger db = Ledger.get(this);
-        List<Ledger.Stat> stats = db.stats(from, now);
+        List<Ledger.Stat> stats = db.stats(from, to);
         long sum = 0;
         int count = 0;
         for (Ledger.Stat s : stats) {
@@ -73,7 +93,7 @@ public class CategoryActivity extends Activity {
         catList.removeAllViews();
 
         if (sum <= 0) {
-            subtitle.setText("本月还没有记录");
+            subtitle.setText(label + "还没有记录");
             legendNeed.setText("必需 0.00");
             legendFlex.setText("非必需 0.00");
             insight.setText("等微信、支付宝付几笔，这里就会出现分类占比。");
@@ -97,7 +117,7 @@ public class CategoryActivity extends Activity {
         Ledger.Stat top = stats.get(0);
         StringBuilder sb = new StringBuilder();
         sb.append(top.category).append(" ¥").append(MainActivity.money(top.cents))
-                .append("，占 ").append(pct(top.cents, sum)).append("，是本月最大头。");
+                .append("，占 ").append(pct(top.cents, sum)).append("，是最大的一头。");
         if (flex > 0 && need > 0) {
             sb.append("\n躲不掉的部分占 ").append(pct(need, sum))
                     .append("，剩下 ").append(pct(flex, sum)).append(" 是自己花掉的。");
@@ -105,11 +125,11 @@ public class CategoryActivity extends Activity {
         insight.setText(sb.toString());
 
         for (int i = 0; i < stats.size(); i++) {
-            addCatRow(stats.get(i), sum, i == 0, from, now);
+            addCatRow(stats.get(i), sum, i == 0, from, to);
         }
     }
 
-    private void addCatRow(final Ledger.Stat s, final long sum, boolean first, final long from, final long now) {
+    private void addCatRow(final Ledger.Stat s, final long sum, boolean first, final long from, final long to) {
         View row = LayoutInflater.from(this).inflate(R.layout.item_cat, catList, false);
         TextView icon = row.findViewById(R.id.icon);
         TextView name = row.findViewById(R.id.name);
@@ -138,12 +158,12 @@ public class CategoryActivity extends Activity {
         setWeight(fill, w);
         setWeight(rest, Math.max(1, 1000 - w));
 
-        row.setOnClickListener(v -> showMerchants(s.category, from, now));
+        row.setOnClickListener(v -> showMerchants(s.category, from, to));
         catList.addView(row);
     }
 
-    private void showMerchants(String category, long from, long now) {
-        List<Ledger.MerchantStat> list = Ledger.get(this).merchantsOf(category, from, now, 8);
+    private void showMerchants(String category, long from, long to) {
+        List<Ledger.MerchantStat> list = Ledger.get(this).merchantsOf(category, from, to, 8);
         if (list.isEmpty()) return;
         StringBuilder sb = new StringBuilder();
         int i = 1;

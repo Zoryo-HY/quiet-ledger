@@ -19,7 +19,7 @@ import java.util.Map;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 3;
+    private static final int DB_VER = 4;
     private static final long DEDUP_WINDOW_MS = 180000L; // 三分钟内同渠道同金额视为同一笔
     private static final long CROSS_WINDOW_MS = 60000L;  // 一分钟内跨渠道同金额，标成疑似重复
     private static final int PROBE_KEEP = 200;           // 自检日志只留最近 200 条
@@ -73,7 +73,9 @@ public class Ledger extends SQLiteOpenHelper {
                 "merchant TEXT," +
                 "category TEXT," +
                 "kind INTEGER NOT NULL DEFAULT 0," +
-                "suspect INTEGER NOT NULL DEFAULT 0)");
+                "suspect INTEGER NOT NULL DEFAULT 0," +
+                "note TEXT," +
+                "in_expense INTEGER NOT NULL DEFAULT 1)");
         db.execSQL("CREATE INDEX idx_ts ON txn(ts)");
         db.execSQL("CREATE INDEX idx_dedup ON txn(cents, channel, ts)");
         db.execSQL("CREATE INDEX idx_cat ON txn(category, ts)");
@@ -92,6 +94,12 @@ public class Ledger extends SQLiteOpenHelper {
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE txn ADD COLUMN suspect INTEGER NOT NULL DEFAULT 0");
             createProbe(db);
+        }
+        if (oldVersion < 4) {
+            // 每一笔由用户自己决定算不算支出：转账这类默认不算，但可以手动打勾
+            db.execSQL("ALTER TABLE txn ADD COLUMN note TEXT");
+            db.execSQL("ALTER TABLE txn ADD COLUMN in_expense INTEGER NOT NULL DEFAULT 1");
+            db.execSQL("UPDATE txn SET in_expense=0 WHERE kind=1");
         }
     }
 
@@ -145,13 +153,15 @@ public class Ledger extends SQLiteOpenHelper {
         v.put("category", category);
         v.put("kind", kind);
         v.put("suspect", suspect);
+        // 转账、还款这类先默认不算支出，用户想算可以自己改
+        v.put("in_expense", kind == 1 ? 0 : 1);
         if (db.insert("txn", null, v) <= 0) return 0;
         return suspect == 1 ? 2 : 1;
     }
 
     public long sumCents(long fromTs, long toTs) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT SUM(cents) FROM txn WHERE kind=0 AND ts>=? AND ts<?",
+        Cursor c = db.rawQuery("SELECT SUM(cents) FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
         long s = 0;
         if (c.moveToFirst() && !c.isNull(0)) s = c.getLong(0);
@@ -161,7 +171,7 @@ public class Ledger extends SQLiteOpenHelper {
 
     public int countRange(long fromTs, long toTs) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT COUNT(*) FROM txn WHERE kind=0 AND ts>=? AND ts<?",
+        Cursor c = db.rawQuery("SELECT COUNT(*) FROM txn WHERE in_expense=1 AND ts>=? AND ts<?",
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
         int n = 0;
         if (c.moveToFirst()) n = c.getInt(0);
@@ -178,11 +188,22 @@ public class Ledger extends SQLiteOpenHelper {
         return n;
     }
 
+    private static final String COLS =
+            "_id, ts, cents, channel, merchant, category, kind, suspect, note, in_expense";
+
     public Cursor recent(int limit) {
         SQLiteDatabase db = getReadableDatabase();
         return db.rawQuery(
-                "SELECT _id, ts, cents, channel, merchant, category, kind, suspect FROM txn ORDER BY ts DESC LIMIT ?",
+                "SELECT " + COLS + " FROM txn ORDER BY ts DESC LIMIT ?",
                 new String[]{String.valueOf(limit)});
+    }
+
+    /** 某个月份区间的明细，左闭右开 */
+    public Cursor recentInRange(long fromTs, long toTs, int limit) {
+        SQLiteDatabase db = getReadableDatabase();
+        return db.rawQuery(
+                "SELECT " + COLS + " FROM txn WHERE ts>=? AND ts<? ORDER BY ts DESC LIMIT ?",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs), String.valueOf(limit)});
     }
 
     /** 自检日志的一条：抓到了什么、成没成 */
@@ -291,7 +312,7 @@ public class Ledger extends SQLiteOpenHelper {
         List<Stat> out = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
         Cursor c = db.rawQuery(
-                "SELECT category, SUM(cents), COUNT(*) FROM txn WHERE kind=0 AND ts>=? AND ts<? GROUP BY category",
+                "SELECT category, SUM(cents), COUNT(*) FROM txn WHERE in_expense=1 AND ts>=? AND ts<? GROUP BY category",
                 new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
         try {
             while (c.moveToNext()) {
@@ -317,7 +338,7 @@ public class Ledger extends SQLiteOpenHelper {
         Map<String, Integer> counts = new HashMap<>();
         SQLiteDatabase db = getReadableDatabase();
         Cursor c = db.rawQuery(
-                "SELECT merchant, cents FROM txn WHERE kind=0 AND category=? AND ts>=? AND ts<?",
+                "SELECT merchant, cents FROM txn WHERE in_expense=1 AND category=? AND ts>=? AND ts<?",
                 new String[]{category, String.valueOf(fromTs), String.valueOf(toTs)});
         try {
             while (c.moveToNext()) {
@@ -375,6 +396,25 @@ public class Ledger extends SQLiteOpenHelper {
     public void setCategory(long id, String category) {
         ContentValues v = new ContentValues();
         v.put("category", category);
+        getWritableDatabase().update("txn", v, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    /** 备注跟商户名一样加密，库里不留明文 */
+    public void setNote(long id, String note) {
+        String s = note == null ? "" : note.trim();
+        ContentValues v = new ContentValues();
+        if (s.isEmpty()) {
+            v.putNull("note");
+        } else {
+            if (s.length() > 60) s = s.substring(0, 60);
+            v.put("note", Crypto.encrypt(s));
+        }
+        getWritableDatabase().update("txn", v, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public void setInExpense(long id, boolean in) {
+        ContentValues v = new ContentValues();
+        v.put("in_expense", in ? 1 : 0);
         getWritableDatabase().update("txn", v, "_id=?", new String[]{String.valueOf(id)});
     }
 

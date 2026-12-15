@@ -24,6 +24,12 @@ public class PayListener extends NotificationListenerService {
     private static final Pattern P_SYM = Pattern.compile("[¥￥]\\s*([0-9]{1,6}(?:\\.[0-9]{1,2})?)");
     private static final Pattern P_TO = Pattern.compile("向(.{1,24}?)(?:付款|转账|支付)");
     private static final Pattern P_SHOP = Pattern.compile("商户(?:名称)?[:：]?\\s*(.{1,24})");
+    /** 银行文案常见：「在XX消费」「收款方：XX」 */
+    private static final Pattern P_AT = Pattern.compile("在(.{1,24}?)(?:消费|支付|付款|扣款)");
+    private static final Pattern P_PAYEE = Pattern.compile("(?:收款方|对方户名|户名)[:：]?\\s*(.{1,20})");
+    /** 余额、尾号这些片段会干扰金额和商户的提取，先剔掉 */
+    private static final Pattern P_BAL = Pattern.compile("(?:可用)?余额[:：]?\\s*[¥￥]?\\s*[0-9,]+(?:\\.[0-9]{1,2})?\\s*元?");
+    private static final Pattern P_TAIL = Pattern.compile("(?:尾号|卡号|账号)\\s*[0-9*]{3,}");
 
     private static final String[] INCOMING = {"收款", "到账", "入账", "退款", "退回", "已收钱", "收钱"};
     private static final String[] TRANSFER = {"转账", "红包", "还款", "提现", "充值到", "零钱通", "余额宝", "亲属卡"};
@@ -41,7 +47,10 @@ public class PayListener extends NotificationListenerService {
         String body = flatten(n);
         if (body.isEmpty()) return;
 
-        int cents = amountCents(body);
+        // 银行推送里「余额」「尾号」会抢走金额和商户，先洗一遍再解析
+        String parsed = "银行".equals(channel) ? cleanBank(body) : body;
+
+        int cents = amountCents(parsed);
         boolean incoming = containsAny(body, INCOMING);
         // 微信的聊天消息也从 com.tencent.mm 来，这里必须先挡掉，否则自检日志会被聊天刷满
         if (cents <= 0 && !incoming && !containsAny(body, PAY_HINT)) return;
@@ -56,12 +65,12 @@ public class PayListener extends NotificationListenerService {
             return;
         }
         if (cents <= 0) {
-            db.logProbe(ts, channel, 0, merchantOf(body, channel), "", false, "没读到金额", body);
+            db.logProbe(ts, channel, 0, merchantOf(parsed, channel), "", false, "没读到金额", body);
             return;
         }
 
         int kind = containsAny(body, TRANSFER) ? 1 : 0;
-        String merchant = merchantOf(body, channel);
+        String merchant = merchantOf(parsed, channel);
         String category;
         if (kind == 1) {
             category = Rules.TRANSFER;
@@ -141,6 +150,18 @@ public class PayListener extends NotificationListenerService {
         m = P_SHOP.matcher(body);
         if (m.find()) return clean(m.group(1));
 
+        m = P_AT.matcher(body);
+        if (m.find()) {
+            String s = clean(m.group(1));
+            if (s.length() >= 2) return s;
+        }
+
+        m = P_PAYEE.matcher(body);
+        if (m.find()) {
+            String s = clean(m.group(1));
+            if (s.length() >= 2) return s;
+        }
+
         // 退一步：取最长的一段不含数字的中文，通常是商户名
         String best = null;
         List<String> junk = new ArrayList<>();
@@ -162,7 +183,16 @@ public class PayListener extends NotificationListenerService {
             if (best == null || s.length() > best.length()) best = s;
         }
         if (best != null) return clean(best);
-        return channel + "支付";
+        return "银行".equals(channel) ? "银行卡消费" : channel + "支付";
+    }
+
+    /** 银行的动账推送：去掉余额、尾号、人民币这些噪声，只留「什么时间、什么地方、花了多少」 */
+    private String cleanBank(String s) {
+        String r = P_BAL.matcher(s).replaceAll(" ");
+        r = P_TAIL.matcher(r).replaceAll(" ");
+        r = r.replace("人民币", " ").replace("RMB", " ");
+        r = r.replaceAll("[ \\t]{2,}", " ").replaceAll("\\n{2,}", "\n");
+        return r.trim();
     }
 
     private String clean(String s) {
