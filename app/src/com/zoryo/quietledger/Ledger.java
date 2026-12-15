@@ -22,7 +22,7 @@ import java.util.Set;
 public class Ledger extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "q.db";
-    private static final int DB_VER = 7;
+    private static final int DB_VER = 8;
     /**
      * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
      * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
@@ -93,6 +93,7 @@ public class Ledger extends SQLiteOpenHelper {
         createLearn(db);
         createProbe(db);
         createSources(db);
+        createRecon(db);
     }
 
     @Override
@@ -135,6 +136,93 @@ public class Ledger extends SQLiteOpenHelper {
             // refund_of 指向原账 _id，0 表示没找到原单（跨月太久、或通知里没有商户口径）。
             db.execSQL("ALTER TABLE txn ADD COLUMN refund_of INTEGER NOT NULL DEFAULT 0");
         }
+        if (oldVersion < 8) {
+            // 记「哪个来源的哪一段账单核对过」。以前只有一句话说数据来自通知还是账单，
+            // 用户三个月不导账单，缺口就又变隐形了。有了这张表，能明确说「微信核到 11 月 30 日」。
+            createRecon(db);
+        }
+    }
+
+    /**
+     * 账单核对记录。**只存核对结果和范围，不存账单内容**。
+     * 一条记录 = 某次导入：哪个来源、覆盖哪段时间、匹配上几笔、新增几笔、几笔待确认、跳过几笔。
+     * 有了它，Data 页能说清「微信核对到哪天、支付宝停在哪个月」，而不是假装知道缺了多少。
+     */
+    private void createRecon(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS recon (" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "source TEXT NOT NULL," +
+                "period_start INTEGER NOT NULL," +
+                "period_end INTEGER NOT NULL," +
+                "imported_at INTEGER NOT NULL," +
+                "matched INTEGER NOT NULL DEFAULT 0," +
+                "added INTEGER NOT NULL DEFAULT 0," +
+                "ambiguous INTEGER NOT NULL DEFAULT 0," +
+                "skipped INTEGER NOT NULL DEFAULT 0," +
+                "unmatched INTEGER NOT NULL DEFAULT 0," +
+                "batch_id INTEGER)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_recon ON recon(source, period_end)");
+    }
+
+    /** 一次核对的结论 */
+    public static final class Recon {
+        public final String source;
+        public final long periodStart;
+        public final long periodEnd;
+        public final long importedAt;
+        public final int matched;
+        public final int added;
+        public final int ambiguous;
+        public final int skipped;
+        public final int unmatched;
+
+        Recon(String source, long periodStart, long periodEnd, long importedAt,
+              int matched, int added, int ambiguous, int skipped, int unmatched) {
+            this.source = source;
+            this.periodStart = periodStart;
+            this.periodEnd = periodEnd;
+            this.importedAt = importedAt;
+            this.matched = matched;
+            this.added = added;
+            this.ambiguous = ambiguous;
+            this.skipped = skipped;
+            this.unmatched = unmatched;
+        }
+    }
+
+    public void addRecon(String source, long periodStart, long periodEnd,
+                         int matched, int added, int ambiguous, int skipped, int unmatched, int batchId) {
+        ContentValues v = new ContentValues();
+        v.put("source", source == null || source.isEmpty() ? "未知来源" : source);
+        v.put("period_start", periodStart);
+        v.put("period_end", periodEnd);
+        v.put("imported_at", System.currentTimeMillis());
+        v.put("matched", matched);
+        v.put("added", added);
+        v.put("ambiguous", ambiguous);
+        v.put("skipped", skipped);
+        v.put("unmatched", unmatched);
+        v.put("batch_id", batchId);
+        getWritableDatabase().insert("recon", null, v);
+    }
+
+    /** 每个来源最近的一次核对，新的在前 */
+    public java.util.List<Recon> latestRecon() {
+        java.util.List<Recon> out = new java.util.ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT source, period_start, period_end, imported_at, matched, added, ambiguous,"
+                        + " skipped, unmatched FROM recon r"
+                        + " WHERE _id = (SELECT MAX(_id) FROM recon WHERE source = r.source)"
+                        + " ORDER BY imported_at DESC", null);
+        try {
+            while (c.moveToNext()) {
+                out.add(new Recon(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3),
+                        c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7), c.getInt(8)));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
     }
 
     /**
@@ -341,36 +429,126 @@ public class Ledger extends SQLiteOpenHelper {
     }
 
     /**
-     * 给一笔退款找它的原账。
+     * 给一笔退款找它的原账。**证据不足就不关联**——这是 v1.8.2 改的口径。
      *
-     * <p>条件按严格程度往下退：商户对得上就认；都不对就取时间最近的那个候选当原单。
-     * 都要求「原账金额不小于退款金额」（部分退款也一样），时间在原账之后。超过 180 天不找——
-     * 那时候账大概率不是同一笔了，硬关联反而会错。
+     * <p>以前的写法是「商户对不上就取时间最近那个候选当原单」。听着聪明，实际是替用户猜：
+     * 对方分三笔退同一单时，每一笔都会重新找一笔 500 的消费，很容易挂到别人的账上。
+     * 账目错一次，用户要翻一个月才看得出来。所以现在只认证据：
      *
-     * <p>匹配不上返回 0，调用方照常记这笔退款，只是不做关联。
+     * <ul>
+     *   <li>原账金额不小于退款金额，且「已退 + 这次」没超过原账（同单多次退款不会超退）</li>
+     *   <li>商户名有信息量、且两边对得上——「微信支付」这种不算证据</li>
+     *   <li>时间在原账之后、180 天以内</li>
+     * </ul>
+     *
+     * <p>找不到就返回 0，退款照记、refund_of=0，详情页写「待关联原消费」。
+     * 等导入了官方账单，{@link #relinkRefunds} 会再试一次。
      */
     public long findRefundTarget(int cents, String merchant, long refundTs) {
         if (cents <= 0) return 0;
+        // 商户没信息量（通知里常见「微信支付」）就不猜了，直接留待关联
+        if (merchant == null || merchant.trim().isEmpty() || Import.weakMerchant(merchant.trim())) return 0;
+
         long floor = refundTs - 180L * 24 * 3600 * 1000;
-        // 先按金额+时间捞候选（金额要够退），在内存里比商户——商户是加密存的，SQL 里比不了
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT _id, merchant FROM txn"
+                "SELECT _id, merchant, cents FROM txn"
                         + " WHERE kind=0 AND in_expense=1 AND cents>=? AND ts<? AND ts>=?"
-                        + " ORDER BY ABS(ts-?) LIMIT 20",
+                        + " ORDER BY ABS(ts-?) LIMIT 40",
                 new String[]{String.valueOf(cents), String.valueOf(refundTs),
                         String.valueOf(floor), String.valueOf(refundTs)});
-        long best = 0;
         try {
             while (c.moveToNext()) {
                 long id = c.getLong(0);
-                if (best == 0) best = id;  // 时间最近的那个是兜底候选
                 String m = Crypto.decrypt(c.getString(1));
-                if (Import.sameMerchant(m, merchant)) return id;
+                if (m == null || Import.weakMerchant(m)) continue;
+                if (!Import.sameMerchant(m, merchant)) continue;
+                // 同一单退了好几笔时，别让退款总额超过原账
+                if (refundedOf(id) + cents > c.getLong(2)) continue;
+                return id;
             }
         } finally {
             c.close();
         }
-        return best;
+        return 0;
+    }
+
+    /**
+     * 回头再认一遍「待关联」的退款。
+     * 通知里的退款常常没有商户名（只有「微信支付」），刚记下来时挂不上；
+     * 等用户导入账单、账上多了带商户名的消费，再试一次就可能对上了。
+     * 返回这次新认出来的笔数。
+     */
+    public int relinkRefunds() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT _id, cents, merchant, ts FROM txn WHERE kind=2 AND refund_of=0", null);
+        java.util.List<long[]> todo = new java.util.ArrayList<>();
+        java.util.List<String> names = new java.util.ArrayList<>();
+        try {
+            while (c.moveToNext()) {
+                todo.add(new long[]{c.getLong(0), c.getLong(1), c.getLong(3)});
+                names.add(Crypto.decrypt(c.getString(2)));
+            }
+        } finally {
+            c.close();
+        }
+        int fixed = 0;
+        for (int i = 0; i < todo.size(); i++) {
+            long[] t = todo.get(i);
+            long target = findRefundTarget((int) t[1], names.get(i), t[2]);
+            if (target > 0) {
+                ContentValues v = new ContentValues();
+                v.put("refund_of", target);
+                // 分类跟着原账走，这样分类排行里能看见「吃饭」被退回去一部分
+                Row orig = row(target);
+                if (orig != null && orig.category != null && !orig.category.isEmpty()) {
+                    v.put("category", orig.category);
+                }
+                if (getWritableDatabase().update("txn", v, "_id=?",
+                        new String[]{String.valueOf(t[0])}) > 0) {
+                    fixed++;
+                }
+            }
+        }
+        return fixed;
+    }
+
+    /** 还没挂上原账的退款有几笔，用来在分析页提示「有 N 笔退款待关联」 */
+    public int refundPendingCount(long fromTs, long toTs) {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM txn WHERE kind=2 AND refund_of=0 AND ts>=? AND ts<?",
+                new String[]{String.valueOf(fromTs), String.valueOf(toTs)});
+        int n = 0;
+        try {
+            if (c.moveToFirst()) n = c.getInt(0);
+        } finally {
+            c.close();
+        }
+        return n;
+    }
+
+    /** 手动补一笔。用户明确知道漏了哪一笔时的唯一出口，来源记成 manual，以后导账单也不会重复 */
+    public long addManual(long ts, int cents, String merchant, String category, String note) {
+        if (cents <= 0) return 0;
+        String m = merchant == null ? "" : merchant.trim();
+        String cat = category == null || category.isEmpty() ? Rules.classify(m, "手动") : category;
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("ts", ts);
+        v.put("cents", cents);
+        v.put("channel", "手动");
+        v.put("merchant", Crypto.encrypt(m));
+        v.put("category", cat);
+        v.put("kind", 0);
+        v.put("suspect", 0);
+        v.put("note", note == null || note.isEmpty() ? null : Crypto.encrypt(note));
+        v.put("in_expense", 1);
+        v.put("refund_of", 0);
+        long id = db.insert("txn", null, v);
+        if (id <= 0) return 0;
+        addSource(db, id, "manual", null, ts);
+        // 手工补的商户名多半是准的，顺手记住它的分类，下次通知进来就能归对
+        if (!m.isEmpty()) remember(m, cat);
+        return id;
     }
 
     /** 这笔原账被退回来多少（refund_of 指向它的退款之和），详情页用来说明「其中已退 X」 */

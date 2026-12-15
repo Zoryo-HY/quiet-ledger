@@ -70,7 +70,7 @@ public class DetailActivity extends BaseActivity {
 
         StringBuilder st = new StringBuilder();
         if (isRefund) {
-            st.append(r.refundOf > 0 ? "退款，已挂到原账" : "退款，没找到原单");
+            st.append(r.refundOf > 0 ? "退款，已挂到原账" : "退款，待关联原消费");
             st.append(" · 冲减当月支出");
         } else {
             st.append(r.inExpense ? "已保存，计入支出" : "已保存，不计入支出");
@@ -88,8 +88,10 @@ public class DetailActivity extends BaseActivity {
                     ? "这是一笔退款，已经挂到它退回来的那笔消费上。列表里它单独一行（带 + 号），"
                     + "统计时按负数计入，所以「本月花了多少」不会被多算。\n"
                     + "如果原账找错了，可以在设置里清掉重导。"
-                    : "这是一笔退款，但没有找到对应的原账（可能隔得太久，或通知里没有商户名）。\n"
-                    + "它仍然会冲减当月的支出合计，只是详情页没法告诉你退的是哪一笔。");
+                    : "这是一笔退款，但还没能确认是哪一笔消费退回来的。\n"
+                    + "通知里常常只有「微信支付」四个字，没有商户名——这种情况下硬猜一个原账，"
+                    + "比不猜更坏。它仍然会冲减当月支出合计，只是详情页暂时没挂到具体那一笔。\n"
+                    + "导一次官方账单，带上商户名，它会自己重新对一遍。");
         } else {
             hint.setText("这笔是从「" + r.channel + "」的付款通知里读出来的，通知到达的那一刻自动记下，"
                     + "不需要你打开这个 App。\n"

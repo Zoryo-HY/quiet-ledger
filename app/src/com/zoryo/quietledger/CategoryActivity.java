@@ -315,22 +315,53 @@ public class CategoryActivity extends BaseActivity {
     }
 
     /**
-     * 数据完整度。给状态，不给百分比——我们不知道用户实际花了几笔，
-     * 任何精确到个位的「覆盖率」都是编的。
+     * 数据从哪来、核到哪一天、哪里可能是空的。给状态，不给百分比——
+     * 我们不知道用户实际花了几笔，任何精确到个位的「覆盖率」都是编的。
      */
     private String coverageText(Ledger db) {
         int cov = db.coverage(from, to);
         int bill = db.billBackedCount(from, to);
+        int pending = db.refundPendingCount(from, to);
+        StringBuilder sb = new StringBuilder();
+
         if (cov == 2) {
-            return "这份统计里有 " + bill + " 笔来自平台官方账单，其余来自付款通知。\n"
-                    + "账单覆盖到的地方，金额是平台自己的流水，比通知准。";
+            sb.append("这个月有 ").append(bill).append(" 笔同时被官方账单确认过，其余来自付款通知。\n")
+                    .append("账单覆盖到的地方，金额是平台自己的流水，比通知准。");
+        } else if (cov == 1) {
+            sb.append("这个月全部来自付款通知，还没有用官方账单校准。\n")
+                    .append("微信前台扫码、花呗白条这类不弹通知的支出不会出现在这里。");
+        } else {
+            sb.append("这个月还没有可统计的记录。");
         }
-        if (cov == 1) {
-            return "这份统计全部来自付款通知，还没有用官方账单校准过。\n"
-                    + "微信前台扫码、花呗白条这类不弹通知的支出不会出现在这里，"
-                    + "导一次账单可以补上。";
+
+        // 核对范围：说清楚「哪家核到哪天」，而不是含糊地说「已校准」
+        List<Ledger.Recon> rs = db.latestRecon();
+        if (rs.isEmpty()) {
+            sb.append("\n\n还没有导入过官方账单，所以这个月可能少了通知不弹的那几笔。")
+                    .append("设置 → 导入平台账单可以补。");
+        } else {
+            sb.append("\n\n核对范围：");
+            for (int i = 0; i < rs.size(); i++) {
+                Ledger.Recon r = rs.get(i);
+                if (i > 0) sb.append("；");
+                sb.append(r.source).append("账单核到 ").append(dayText(r.periodEnd));
+                if (System.currentTimeMillis() - r.periodEnd > 35L * 24 * 3600 * 1000) {
+                    sb.append("（有点旧了）");
+                }
+            }
+            sb.append("。这段时间以外的，只有通知记下的部分。");
         }
-        return "这个月还没有可统计的记录。";
+
+        if (pending > 0) {
+            sb.append("\n\n另有 ").append(pending).append(" 笔退款没挂上原消费——")
+                    .append("通知里没带商户名，不好猜是哪一单。导一次账单能让它们对上。");
+        }
+        return sb.toString();
+    }
+
+    private String dayText(long ts) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy.M.d", Locale.CHINA);
+        return f.format(new java.util.Date(ts));
     }
 
     private void addCatRow(final Ledger.Stat s, long sum, boolean top, Ledger.Delta delta) {

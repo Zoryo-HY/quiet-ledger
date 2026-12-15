@@ -346,6 +346,21 @@
                     android:textColor="@color/gold"
                     android:textSize="10sp"
                     android:letterSpacing="0.06" />
+
+                <!-- 漏了的那笔，用户自己补。自动采集认不全，就得有个出口 -->
+                <TextView
+                    android:id="@+id/addManual"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="＋ 记一笔"
+                    android:textColor="@color/ink3"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.06"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="2dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:background="?android:attr/selectableItemBackground" />
             </LinearLayout>
 
             <View

@@ -63,6 +63,10 @@ public class MainActivity extends BaseActivity {
         findViewById(R.id.tabCategory).setOnClickListener(v ->
                 startActivity(new Intent(this, CategoryActivity.class)));
 
+        // 漏记的那笔自己补。自动采集认不全这件事，产品已经承认了，就得有地方补
+        findViewById(R.id.addManual).setOnClickListener(v ->
+                startActivity(new Intent(this, AddActivity.class)));
+
         warnBanner.setOnClickListener(v -> openListenerSettings());
     }
 

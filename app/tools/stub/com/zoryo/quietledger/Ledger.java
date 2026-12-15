@@ -39,6 +39,15 @@ public class Ledger {
         return 1;
     }
 
+    /** 导入后回头认「待关联」退款。桩里没有库，认不出任何一笔 */
+    public int relinkRefunds() {
+        return 0;
+    }
+
+    public void addRecon(String source, long periodStart, long periodEnd,
+                         int matched, int added, int ambiguous, int skipped, int unmatched, int batchId) {
+    }
+
     /** 只声明 commit() 用到的那几个字段，够编译就行 */
     public static class Row {
         public String category = "";

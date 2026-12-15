@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  手动补一笔。自动采集认不全（微信前台扫码、花呗白条、银行小额短信门槛），
+  产品既然承认这件事，就得留个自己补的出口。
+  只留四个必填：金额、商户、日期、分类。备注选填，不逼用户写字。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/bg">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none"
+        android:clipToPadding="false">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:paddingBottom="24dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="24dp">
+
+                <TextView
+                    android:id="@+id/back"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="‹ 返回"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.1"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:paddingRight="12dp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="手动补记"
+                    android:textColor="@color/ink3"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.2" />
+            </LinearLayout>
+
+            <!-- 金额：一屏里最大的东西 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="26dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="¥"
+                    android:textColor="@color/ink3"
+                    android:textSize="26sp"
+                    android:layout_marginEnd="8dp" />
+
+                <EditText
+                    android:id="@+id/amount"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="0.00"
+                    android:textColorHint="@color/ink3"
+                    android:textColor="@color/ink"
+                    android:textSize="52sp"
+                    android:textStyle="normal"
+                    android:letterSpacing="-0.02"
+                    android:background="@null"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="6dp"
+                    android:inputType="numberDecimal"
+                    android:maxLength="9"
+                    android:importantForAutofill="no" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/line"
+                android:layout_marginTop="6dp" />
+
+            <!-- 商户 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="商户"
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="26dp" />
+
+            <EditText
+                android:id="@+id/merchant"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="比如：楼下便利店"
+                android:textColorHint="@color/ink3"
+                android:textColor="@color/ink"
+                android:textSize="17sp"
+                android:background="@null"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:maxLength="40"
+                android:inputType="text"
+                android:importantForAutofill="no" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/line" />
+
+            <!-- 日期 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="日期"
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="22dp" />
+
+            <TextView
+                android:id="@+id/date"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="今天"
+                android:textColor="@color/ink"
+                android:textSize="17sp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/line" />
+
+            <!-- 分类 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="分类"
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="22dp" />
+
+            <LinearLayout
+                android:id="@+id/catBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginTop="10dp" />
+
+            <!-- 备注 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="备注（选填）"
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="24dp" />
+
+            <EditText
+                android:id="@+id/note"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="想留一句话就写，不写也行"
+                android:textColorHint="@color/ink3"
+                android:textColor="@color/ink2"
+                android:textSize="14sp"
+                android:background="@null"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:maxLength="80"
+                android:inputType="text"
+                android:importantForAutofill="no" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/line" />
+
+            <TextView
+                android:id="@+id/hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="补的账会标成「手动」，以后导官方账单时能对上，不会记两遍。"
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:lineSpacingExtra="4dp"
+                android:layout_marginTop="16dp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="24dp"
+        android:paddingRight="24dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="24dp">
+
+        <TextView
+            android:id="@+id/btnSave"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/ql_btn_primary"
+            android:gravity="center"
+            android:paddingTop="15dp"
+            android:paddingBottom="15dp"
+            android:text="记下"
+            android:textColor="@color/bg"
+            android:textSize="13sp"
+            android:letterSpacing="0.06" />
+    </LinearLayout>
+</LinearLayout>

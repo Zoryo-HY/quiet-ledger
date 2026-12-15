@@ -141,33 +141,6 @@
                 android:letterSpacing="0.04"
                 android:layout_marginTop="8dp" />
 
-            <!-- 每日趋势 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:background="@drawable/ql_card"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
-                android:paddingTop="16dp"
-                android:paddingBottom="12dp"
-                android:layout_marginTop="24dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="每日支出"
-                    android:textColor="@color/ink3"
-                    android:textSize="10sp"
-                    android:letterSpacing="0.16" />
-
-                <com.zoryo.quietledger.DayChart
-                    android:id="@+id/chart"
-                    android:layout_width="match_parent"
-                    android:layout_height="128dp"
-                    android:layout_marginTop="14dp" />
-            </LinearLayout>
-
             <!-- 本月变化：先回答「比上月多花了没有、因为什么」 -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -253,6 +226,33 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:layout_marginTop="8dp" />
+            </LinearLayout>
+
+            <!-- 每日趋势：第一屏放「为什么变」和「花在哪」，趋势往下挪一格 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/ql_card"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="12dp"
+                android:layout_marginTop="24dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="每日支出"
+                    android:textColor="@color/ink3"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.16" />
+
+                <com.zoryo.quietledger.DayChart
+                    android:id="@+id/chart"
+                    android:layout_width="match_parent"
+                    android:layout_height="128dp"
+                    android:layout_marginTop="14dp" />
             </LinearLayout>
 
             <!-- 消费习惯：什么时候花 -->

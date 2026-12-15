@@ -67,6 +67,13 @@ public final class Import {
         public final List<Item> items = new ArrayList<>();
         public String error;
 
+        /** 这次核对的是哪家：微信 / 支付宝，写进核对记录用 */
+        public String source() {
+            if (FMT_WECHAT.equals(format)) return "微信";
+            if (FMT_ALIPAY.equals(format)) return "支付宝";
+            return "未知来源";
+        }
+
         /** 只留需要用户做决定的：会新增的、会合并的 */
         public List<Item> changers() {
             List<Item> out = new ArrayList<>();
@@ -294,6 +301,8 @@ public final class Import {
                     it.dir == 0 ? 0 : 1, it.state == 2, it.orderNo, batchId);
             if (id > 0) n++;
         }
+        // 账单里带商户名，是给「待关联」的退款补证据的最好时机
+        if (n > 0) db.relinkRefunds();
         return n;
     }
 

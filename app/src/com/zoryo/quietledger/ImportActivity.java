@@ -159,11 +159,23 @@ public class ImportActivity extends BaseActivity {
             return;
         }
         pending = null;
+        // 把这次核对的结论记下来：哪个来源、覆盖哪一段、匹配几笔、新增几笔、几笔待确认、跳过几笔。
+        // 不记这一笔，用户过两周就说不清「微信到底核到哪天了」。
+        try {
+            db.addRecon(result.source(), result.fromTs, result.toTs,
+                    result.willMerge, added, result.suspect,
+                    result.income + result.neutral, result.badAmount + result.badTime, batch);
+        } catch (Exception ignore) {
+            // 核对记录写失败不影响账目本身
+        }
 
         new android.app.AlertDialog.Builder(this)
                 .setTitle("导入完成")
-                .setMessage("新加了 " + added + " 笔" + (result.willMerge > 0 ? "，另有 " + result.willMerge + " 笔补了来源记录" : "")
-                        + "。\n\n账目页的金额和统计已经把它们算进去了。")
+                .setMessage("新加了 " + added + " 笔"
+                        + (result.willMerge > 0 ? "，另有 " + result.willMerge + " 笔补了来源记录" : "")
+                        + "。\n\n账目页的金额和统计已经把它们算进去了。"
+                        + "\n" + result.source() + "这段账已记为「已核对」，"
+                        + "分析页底部能看到核对到哪天。")
                 .setNegativeButton("留在这页", null)
                 .setPositiveButton("去看账目", (d, w) -> {
                     Intent i = new Intent(this, MainActivity.class);
