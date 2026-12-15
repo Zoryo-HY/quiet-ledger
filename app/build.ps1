@@ -1,8 +1,10 @@
-param([string]$Ver = "1.0")
+param([string]$Ver = "1.0", [int]$Code = 0)
 
 # QuietLedger build script (ASCII only, safe for Windows PowerShell 5.1 / pwsh 7)
 # Usage:  ./build.ps1              build 1.0
 #         ./build.ps1 -Ver 1.1     build a new version
+#         ./build.ps1 -Ver 1.6 -Code 10601   same name, higher versionCode
+#                (use with reupload.ps1 to replace an existing release silently)
 # optional env: ANDROID_SDK_ROOT, JAVA_HOME
 
 $ErrorActionPreference = "Stop"
@@ -13,6 +15,10 @@ $ver = $Ver
 $vp = $ver.Split('.')
 $vcode = [int]$vp[0] * 10000 + [int]$vp[1] * 100
 if ($vp.Length -gt 2) { $vcode = $vcode + [int]$vp[2] }
+if ($Code -gt 0) {
+    if ($Code -le $vcode) { throw "Code must be greater than the one derived from Ver ($vcode), got $Code" }
+    $vcode = $Code
+}
 
 if (-not $env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT = "$root\sdk" }
 if (-not $env:JAVA_HOME) {
