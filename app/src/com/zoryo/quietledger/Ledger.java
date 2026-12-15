@@ -26,9 +26,10 @@ public class Ledger extends SQLiteOpenHelper {
     /**
      * 同渠道、同金额、这个窗口内又来了第二条——不再当成重复丢掉，只是标成「疑似重复」。
      * 连买两杯同价咖啡就是这种情况，替用户删掉才是真丢账。
-     * 真正重复投递的同一条通知靠 sig 唯一索引挡，不靠时间窗。
+     * 真正重复投递的同一条通知靠 sig 唯一索引挡；而 sig 里已经带了这个宽度的时间桶
+     * （见 Notify.fingerprint），所以这里是同一个数字，不会出现「指纹认新账、窗口还当旧账」的错位。
      */
-    private static final long DEDUP_WINDOW_MS = 90000L;
+    private static final long DEDUP_WINDOW_MS = Notify.DEDUP_BUCKET_MS;
     private static final long CROSS_WINDOW_MS = 60000L;  // 一分钟内跨渠道同金额，标成疑似重复
     private static final int PROBE_KEEP = 200;           // 自检日志只留最近 200 条
 

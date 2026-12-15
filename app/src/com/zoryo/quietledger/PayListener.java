@@ -67,8 +67,9 @@ public class PayListener extends NotificationListenerService {
         String learned = db.learnedCategory(p.merchant);
         String category = kind == 1 ? Rules.TRANSFER : (learned != null ? learned : p.category);
 
-        // 同一条通知被系统重投时，渠道、金额、正文完全一样；换个金额或换句话就不一样了
-        String sig = Notify.fingerprint(channel, p.cents, body);
+        // 同一条通知被系统重投时，渠道、金额、正文、还有投递的那个 90 秒桶都一样；
+        // 换个金额、换句话、或者隔了很久再付一次同样的钱，指纹就不同了
+        String sig = Notify.fingerprint(channel, p.cents, body, ts);
         int r = db.add(ts, p.cents, channel, p.merchant, category, kind, sig);
         if (r == 0) {
             db.logProbe(ts, channel, p.cents, p.merchant, category, false, "同一条通知重复投递，已跳过", body);

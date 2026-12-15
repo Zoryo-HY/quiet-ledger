@@ -128,15 +128,35 @@ public final class Notify {
     }
 
     /**
+     * 指纹的时间桶宽度。系统把同一条通知重复投递，间隔都在几秒内；90 秒足够宽。
+     *
+     * <p>为什么指纹里必须带时间：微信「已支付¥4.00」这条通知，正文是固定的，
+     * 不含时间也不含单号。如果指纹只算「渠道+金额+正文」，那么今天付一次 4 元、
+     * 明天再付一次 4 元，两笔的指纹一模一样，第二笔会被当成「重复投递」永久丢掉。
+     * 小额高频（地铁 3 元、便利店 4 元、豆浆 2 元）会成片丢账，而且账面上看不出异常。
+     */
+    public static final long DEDUP_BUCKET_MS = 90000L;
+
+    /**
      * 内容指纹，只用来识别「同一条通知被重复投递」这一种情况。
      *
      * <p>注意它不能用来判「是不是同一笔交易」——两杯同样的咖啡，指纹就是一样的，
      * 那种情况交给 Ledger.add() 里的时间窗去标「疑似重复」，不在这里丢数据。
+     * 所以指纹里必须带上时间桶：同桶内重投才算同一条。
      */
     public static String fingerprint(String channel, int cents, String body) {
+        return fingerprint(channel, cents, body, System.currentTimeMillis());
+    }
+
+    /**
+     * @param ts 通知的投递时间，用来算时间桶。同一个 90 秒桶内重投 → 指纹相同 → 挡住；
+     *           跨桶就是另一笔账，正常入库。
+     */
+    public static String fingerprint(String channel, int cents, String body, long ts) {
+        long bucket = ts <= 0 ? 0 : ts / DEDUP_BUCKET_MS;
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-            md.update((channel + "|" + cents + "|" + body).getBytes("UTF-8"));
+            md.update((channel + "|" + cents + "|" + body + "|" + bucket).getBytes("UTF-8"));
             byte[] h = md.digest();
             StringBuilder sb = new StringBuilder(24);
             for (int i = 0; i < 12; i++) {

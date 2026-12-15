@@ -34,6 +34,8 @@ public class TestNotify {
             runOne(c);
         }
 
+        fingerprintChecks();
+
         System.out.println("----------------------------------------");
         System.out.println("通过 " + pass + "，失败 " + fail);
         if (fail > 0) {
@@ -76,6 +78,44 @@ public class TestNotify {
                 pass++;
             }
         }
+    }
+
+    /**
+     * 指纹的语义断言。
+     *
+     * <p>这一组是补一个真机事故：微信「已支付¥4.00」正文固定，不含单号。
+     * 指纹如果只算「渠道+金额+正文」，那么所有 4.00 元的微信支付指纹都一样，
+     * 第二笔起会被 Ledger.add() 当成「重复投递」永久丢掉。
+     */
+    private static void fingerprintChecks() {
+        System.out.println("== 通知指纹 ==");
+        String body = "微信支付\n已支付¥4.00";
+        long t0 = 1_767_000_000_000L;
+
+        // 同一条通知在桶内被重投：指纹必须一样，否则会重复记账
+        String a = Notify.fingerprint("微信", 400, body, t0);
+        String b = Notify.fingerprint("微信", 400, body, t0 + 5_000);
+        System.out.println("  同桶内重投（相差 5 秒）指纹相同：" + (a.equals(b)));
+        check("指纹", "同桶重投", "true", String.valueOf(a.equals(b)));
+
+        // 隔了一天再付同样 4 元：这是另一笔账，指纹必须不同
+        String c = Notify.fingerprint("微信", 400, body, t0 + 86_400_000L);
+        System.out.println("  隔一天同金额指纹不同：" + (!a.equals(c)));
+        check("指纹", "跨天同金额", "true", String.valueOf(!a.equals(c)));
+
+        // 跨一个桶边界（91 秒后）也必须算新账
+        String d = Notify.fingerprint("微信", 400, body, t0 + Notify.DEDUP_BUCKET_MS + 1_000);
+        System.out.println("  跨桶边界指纹不同：" + (!a.equals(d)));
+        check("指纹", "跨桶", "true", String.valueOf(!a.equals(d)));
+
+        // 金额不同当然不同
+        String e = Notify.fingerprint("微信", 401, body, t0);
+        check("指纹", "金额不同", "true", String.valueOf(!a.equals(e)));
+
+        // ts 缺失（0）也不能崩
+        String f = Notify.fingerprint("微信", 400, body, 0);
+        check("指纹", "ts=0 可算", "true", String.valueOf(f != null && f.length() == 24));
+        System.out.println();
     }
 
     private static void check(String where, String field, String expect, String actual) {
