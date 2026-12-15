@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  前景层：两页错位的账本，前页暖纸白、后页赭金，前页压三道账目线。
-  主体全部落在 108 视口中间 72x72 的安全区里（18~90），四周留白，系统裁什么形状都不会切到内容。
-  不用位图，任意分辨率都不糊。
+  前景层：前面一张暖纸页，后面一张赭金页，整体略斜。
+  主体落在 108 视口中间 72x72 的安全区里（18~90），系统裁什么形状都不会切到内容。
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -13,23 +12,16 @@
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:rotation="-7">
+        android:rotation="-5">
 
-        <!-- 后页：赭金，向右上错开 -->
+        <!-- 后页：赭金，向右上错开，只露出右边和上边 -->
         <path
             android:fillColor="@color/icon_gold"
-            android:pathData="M47,32 a5,5 0 0 1 5,-5 h20 a5,5 0 0 1 5,5 v33 a5,5 0 0 1 -5,5 h-20 a5,5 0 0 1 -5,-5 z" />
+            android:pathData="M54,30 h18 a12,12 0 0 1 12,12 v24 a12,12 0 0 1 -12,12 h-18 a12,12 0 0 1 -12,-12 v-24 a12,12 0 0 1 12,-12 z" />
 
-        <!-- 前页：暖纸白 -->
+        <!-- 前页：暖纸白，盖住后页左边 -->
         <path
             android:fillColor="@color/icon_paper"
-            android:pathData="M31,41 a5,5 0 0 1 5,-5 h20 a5,5 0 0 1 5,5 v36 a5,5 0 0 1 -5,5 h-20 a5,5 0 0 1 -5,-5 z" />
-
-        <!-- 三道账目线 -->
-        <path
-            android:pathData="M38,51 L54,51 M38,60 L54,60 M38,69 L48,69"
-            android:strokeColor="@color/icon_bg"
-            android:strokeWidth="3.2"
-            android:strokeLineCap="round" />
+            android:pathData="M41,34 h12 a11,11 0 0 1 11,11 v24 a11,11 0 0 1 -11,11 h-12 a11,11 0 0 1 -11,-11 v-24 a11,11 0 0 1 11,-11 z" />
     </group>
 </vector>
