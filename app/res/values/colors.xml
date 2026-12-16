@@ -2,7 +2,7 @@
 <resources>
     <!-- 墨纸账簿 · 浅色（默认）。深色版在 values-night/colors.xml 覆盖同名项 -->
     <color name="bg">#FFFAF9F7</color>
-    <color name="card">#FFF1F0ED</color>
+    <color name="card">#FFFDFCFA</color>
     <color name="ink">#FF16181A</color>
     <color name="ink2">#FF6B6F76</color>
     <color name="ink3">#FFA0A4AB</color>

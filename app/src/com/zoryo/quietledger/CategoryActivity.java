@@ -348,41 +348,56 @@ public class CategoryActivity extends BaseActivity {
     /**
      * 第一层：三句话。变了什么 / 为什么变 / 哪里可能记漏了。
      *
-     * <p>这里只放结论，不放图表。结论由 {@link Insight} 算，算不出来就直接写
-     * 「暂时无法比较」，绝不为填满版面造一条洞察。
+     * <p>不套卡片、不加色块：靠字号层级和细线分隔把结论立起来。
+     * 结论由 {@link Insight} 算，算不出来就直接写「暂时无法比较」，
+     * 绝不为填满版面造一条洞察。
      */
     private void showInsights(Ledger db, long prevFrom, long prevTo) {
         insightBox.removeAllViews();
         List<Insight.Line> lines = Insight.build(db, from, to, prevFrom, prevTo, monthOffset == 0);
-        for (Insight.Line l : lines) insightBox.addView(insightRow(l));
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) insightBox.addView(hairline());
+            insightBox.addView(insightRow(lines.get(i)));
+        }
+    }
+
+    private View hairline() {
+        View v = new View(this);
+        v.setBackgroundColor(getColor(R.color.line));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1);
+        v.setLayoutParams(lp);
+        return v;
     }
 
     private View insightRow(final Insight.Line l) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, dp(11), 0, dp(11));
+        box.setPadding(0, dp(18), 0, dp(18));
 
         TextView label = new TextView(this);
         label.setText(l.label);
         label.setTextSize(10f);
         label.setTextColor(getColor(R.color.ink3));
-        label.setLetterSpacing(0.16f);
+        label.setLetterSpacing(0.24f);
         box.addView(label);
 
         TextView body = new TextView(this);
         body.setText(l.body);
-        body.setTextSize(13f);
-        body.setTextColor(getColor(l.gated ? R.color.ink3 : R.color.ink));
-        body.setLineSpacing(dp(4), 1f);
-        body.setPadding(0, dp(6), 0, 0);
+        // 结论是主角：17sp，行距拉开；不足样本的那句用次一级的墨色，避免和真结论抢注意力
+        body.setTextSize(17f);
+        body.setTextColor(getColor(l.gated ? R.color.ink2 : R.color.ink));
+        body.setLineSpacing(dp(8), 1f);
+        body.setPadding(0, dp(11), 0, 0);
         box.addView(body);
 
         if (!l.gated) {
             TextView action = new TextView(this);
             action.setText(l.actionText());
-            action.setTextSize(11f);
+            action.setTextSize(12f);
             action.setTextColor(getColor(R.color.gold));
-            action.setPadding(0, dp(6), 0, 0);
+            action.setLetterSpacing(0.02f);
+            action.setPadding(0, dp(11), 0, 0);
             box.addView(action);
 
             // 结论必须能追溯：点进去就是支撑这句话的那一段证据

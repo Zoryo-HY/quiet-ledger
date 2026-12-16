@@ -106,16 +106,16 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="bottom"
-                android:layout_marginTop="12dp">
+                android:layout_marginTop="14dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="¥"
                     android:textColor="@color/ink3"
-                    android:textSize="18sp"
-                    android:paddingBottom="8dp"
-                    android:paddingRight="5dp" />
+                    android:textSize="20sp"
+                    android:paddingBottom="10dp"
+                    android:paddingRight="6dp" />
 
                 <TextView
                     android:id="@+id/total"
@@ -124,9 +124,9 @@
                     android:layout_weight="1"
                     android:text="0.00"
                     android:textColor="@color/ink"
-                    android:textSize="36sp"
+                    android:textSize="42sp"
                     android:textStyle="bold"
-                    android:letterSpacing="-0.04"
+                    android:letterSpacing="-0.045"
                     android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:maxLines="1" />
@@ -138,12 +138,12 @@
                 android:layout_height="wrap_content"
                 android:text="还没有记录"
                 android:textColor="@color/ink3"
-                android:textSize="11sp"
-                android:letterSpacing="0.04"
-                android:layout_marginTop="8dp" />
+                android:textSize="12sp"
+                android:letterSpacing="0.02"
+                android:layout_marginTop="10dp" />
 
             <!--
-              第一层：结论。三句话，最多三张信息卡。
+              第一层：结论。三句话，不套卡片，只靠字号层级和细线分隔。
               变了什么 / 为什么变 / 哪里可能记漏了——每句都能点进下面的证据。
               数据不足时这里直接写「暂时无法比较」，不硬凑洞察。
             -->
@@ -151,43 +151,30 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:background="@drawable/ql_card"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
-                android:paddingTop="16dp"
-                android:paddingBottom="14dp"
-                android:layout_marginTop="24dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="消费月报"
-                    android:textColor="@color/ink3"
-                    android:textSize="10sp"
-                    android:letterSpacing="0.16" />
+                android:layout_marginTop="34dp">
 
                 <LinearLayout
                     android:id="@+id/insightBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:layout_marginTop="6dp" />
+                    android:orientation="vertical" />
 
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1px"
                     android:background="@color/line"
-                    android:layout_marginTop="10dp" />
+                    android:layout_marginTop="14dp" />
 
                 <TextView
                     android:id="@+id/insightFoot"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="所有结论仅基于已记录的数据，不代表全部实际消费。点开能看到依据。"
+                    android:text="所有结论仅基于已记录的数据，不代表全部实际消费。"
                     android:textColor="@color/ink3"
                     android:textSize="10sp"
-                    android:lineSpacingExtra="3dp"
-                    android:layout_marginTop="10dp" />
+                    android:lineSpacingExtra="4dp"
+                    android:letterSpacing="0.02"
+                    android:layout_marginTop="14dp" />
             </LinearLayout>
 
             <!-- 分类排行 -->
@@ -201,7 +188,7 @@
                 android:paddingRight="16dp"
                 android:paddingTop="16dp"
                 android:paddingBottom="6dp"
-                android:layout_marginTop="12dp">
+                android:layout_marginTop="20dp">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -231,7 +218,7 @@
                 android:paddingRight="16dp"
                 android:paddingTop="16dp"
                 android:paddingBottom="10dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="20dp"
                 android:visibility="gone">
 
                 <TextView
@@ -285,7 +272,7 @@
                 android:orientation="vertical"
                 android:background="@drawable/ql_card"
                 android:padding="16dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="20dp"
                 android:visibility="gone">
 
                 <TextView
@@ -325,7 +312,7 @@
                 android:orientation="vertical"
                 android:background="@drawable/ql_card"
                 android:padding="16dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="20dp"
                 android:visibility="gone">
 
                 <TextView
@@ -355,7 +342,7 @@
                 android:paddingRight="16dp"
                 android:paddingTop="16dp"
                 android:paddingBottom="16dp"
-                android:layout_marginTop="12dp">
+                android:layout_marginTop="20dp">
 
                 <TextView
                     android:layout_width="wrap_content"

@@ -108,15 +108,15 @@ public final class Insight {
                 StringBuilder sb = new StringBuilder();
                 sb.append("比").append(when).append(diff > 0 ? "多花 ¥" : "少花 ¥")
                         .append(MainActivity.money(Math.abs(diff)))
-                        .append("（").append(diff > 0 ? "+" : "−")
-                        .append(String.format(Locale.CHINA, "%.1f%%", Math.abs(pct))).append("）");
+                        .append("，").append(diff > 0 ? "+" : "−")
+                        .append(String.format(Locale.CHINA, "%.1f%%", Math.abs(pct)));
                 if (top != null) {
-                    sb.append("，主要").append(diff > 0 ? "来自" : "少在").append(top.category);
+                    sb.append("；主要").append(diff > 0 ? "来自" : "少在").append(top.category);
                     // 上月这一类一分钱都没有，那是「新增」，不是「增长」。混着说会觉得什么都涨了
-                    if (top.prev <= 0) sb.append("（上月没有这一类，属新增支出）");
+                    if (top.prev <= 0) sb.append("，上月没有这一类，属新增支出");
                     sb.append("。");
                 } else {
-                    sb.append("，分散在多个分类里，没有哪一类单独占大头。");
+                    sb.append("；分散在多个分类里，没有哪一类单独占大头。");
                 }
                 change = new Line(T_CHANGE, "变了什么", sb.toString(), null, false);
             }
