@@ -36,6 +36,8 @@ public class Ledger extends SQLiteOpenHelper {
     private static final int PROBE_KEEP = 200;           // 自检日志只留最近 200 条
 
     private static Ledger instance;
+    /** 只用来读「要不要留通知原文」这个开关，不参与数据库路径 */
+    private final Context appCtx;
 
     public static synchronized Ledger get(Context ctx) {
         if (instance == null) {
@@ -46,6 +48,7 @@ public class Ledger extends SQLiteOpenHelper {
 
     private Ledger(Context ctx) {
         super(ctx, DB_NAME, null, DB_VER);
+        this.appCtx = ctx.getApplicationContext();
     }
 
     /** 一个分类的合计 */
@@ -1222,7 +1225,14 @@ public class Ledger extends SQLiteOpenHelper {
         v.put("reason", reason);
         String brief = raw == null ? "" : raw.replace('\n', ' ').trim();
         if (brief.length() > 60) brief = brief.substring(0, 60);
-        v.put("raw", Crypto.encrypt(brief));
+        // 默认不落原文：只有用户自己打开「保存通知原文」才写，其余时候只留判定要素
+        boolean keepRaw = false;
+        try {
+            keepRaw = appCtx.getSharedPreferences("app", Context.MODE_PRIVATE)
+                    .getBoolean("probe_raw", false);
+        } catch (Throwable ignored) {
+        }
+        v.put("raw", Crypto.encrypt(keepRaw ? brief : ""));
         db.insert("probe", null, v);
         // 只留最近若干条，别让日志无上限地长
         db.execSQL("DELETE FROM probe WHERE _id NOT IN (SELECT _id FROM probe ORDER BY _id DESC LIMIT " + PROBE_KEEP + ")");
@@ -1664,6 +1674,11 @@ public class Ledger extends SQLiteOpenHelper {
      */
     public void remove(long id) {
         getWritableDatabase().delete("txn", "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    /** 只清诊断日志，不动任何一笔账 */
+    public void clearProbe() {
+        getWritableDatabase().delete("probe", null, null);
     }
 
     public void clearAll() {

@@ -36,7 +36,7 @@ public class SettingsActivity extends BaseActivity {
 
     private TextView chanBadge, dbInfo, verText, verBadge, btnCheck, lastNotif, todayStat;
     private TextView lastOkText, lastFailText;
-    private Switch swSecure, swKeeper;
+    private Switch swSecure, swRaw;
     /** 备份口令只在这一小段时间里拿着，写完文件立刻清掉 */
     private String pendingPwd;
 
@@ -48,7 +48,7 @@ public class SettingsActivity extends BaseActivity {
         chanBadge = findViewById(R.id.chanBadge);
         dbInfo = findViewById(R.id.dbInfo);
         swSecure = findViewById(R.id.swSecure);
-        swKeeper = findViewById(R.id.swKeeper);
+        swRaw = findViewById(R.id.swRaw);
         verText = findViewById(R.id.verText);
         verBadge = findViewById(R.id.verBadge);
         btnCheck = findViewById(R.id.btnCheck);
@@ -90,18 +90,26 @@ public class SettingsActivity extends BaseActivity {
                     Toast.LENGTH_SHORT).show();
         });
 
-        // 常驻开关：开=通知栏挂一条状态把进程钉住；关=省一条通知但随时可能被清掉
-        swKeeper.setChecked(sp.getBoolean("keeper", true));
-        swKeeper.setOnCheckedChangeListener((btn, checked) -> {
-            sp.edit().putBoolean("keeper", checked).apply();
-            if (checked) {
-                KeeperService.start(this);
-                Toast.makeText(this, "已开启后台常驻", Toast.LENGTH_SHORT).show();
-            } else {
-                KeeperService.stop(this);
-                Toast.makeText(this, "已关闭，系统清后台后可能收不到通知", Toast.LENGTH_LONG).show();
-            }
+        // 排查用：默认不保存通知原文。开了才会把原文前 60 字加密存下来，最多 200 条
+        swRaw.setChecked(sp.getBoolean("probe_raw", false));
+        swRaw.setOnCheckedChangeListener((btn, checked) -> {
+            sp.edit().putBoolean("probe_raw", checked).apply();
+            Toast.makeText(this, checked
+                            ? "已开启，之后的通知原文会加密留一份"
+                            : "已关闭，不再记录通知原文",
+                    Toast.LENGTH_SHORT).show();
         });
+
+        findViewById(R.id.btnClearProbe).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("清除诊断记录？")
+                .setMessage("只清解析日志，不动任何一笔账。")
+                .setPositiveButton("清除", (d, w) -> {
+                    Ledger.get(this).clearProbe();
+                    Toast.makeText(this, "诊断记录已清除", Toast.LENGTH_SHORT).show();
+                    refresh();
+                })
+                .setNegativeButton("算了", null)
+                .show());
 
         findViewById(R.id.btnExportCsv).setOnClickListener(v -> startExport(true));
         findViewById(R.id.btnExportJson).setOnClickListener(v -> startExport(false));
@@ -166,8 +174,7 @@ public class SettingsActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         applySecure();
-        // 进设置页也顺手体检一次，让「待连接」有机会自己恢复
-        ListenerGuard.ensureBound(this);
+        // 只读状态。这里不再主动求重绑：断开时界面如实写「待连接」，由用户决定去不去系统设置里处理
         refresh();
     }
 
@@ -193,8 +200,18 @@ public class SettingsActivity extends BaseActivity {
         findViewById(id).setVisibility(on ? View.VISIBLE : View.INVISIBLE);
     }
 
+    /** 系统设置里那个开关有没有勾上。只读，不做任何修改 */
+    private boolean notifGranted() {
+        try {
+            String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return flat != null && flat.contains(getPackageName());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private void refresh() {
-        boolean on = ListenerGuard.granted(this);
+        boolean on = notifGranted();
         boolean live = PayListener.isConnected();
         // 「开关勾上了」和「服务真的在跑」是两件事。覆盖安装或系统清后台之后，
         // 前者还在、后者已经没了，界面上写「已授权」等于骗人——所以分三态显示。
@@ -267,7 +284,12 @@ public class SettingsActivity extends BaseActivity {
             if (p.merchant != null && !p.merchant.isEmpty()) sb.append(' ').append(p.merchant);
             if (p.category != null && !p.category.isEmpty()) sb.append("（").append(p.category).append("）");
             sb.append(" → ").append(p.reason).append('\n');
-            if (p.raw != null && !p.raw.isEmpty()) sb.append("    原文：").append(p.raw).append('\n');
+            // 原文只在用户主动打开「保存通知原文」时才显示，之后关掉也不再往外露
+            boolean showRaw = getSharedPreferences("app", MODE_PRIVATE)
+                    .getBoolean("probe_raw", false);
+            if (showRaw && p.raw != null && !p.raw.isEmpty()) {
+                sb.append("    原文：").append(p.raw).append('\n');
+            }
         }
         return sb.toString().trim();
     }

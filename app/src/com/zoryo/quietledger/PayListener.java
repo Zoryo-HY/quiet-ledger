@@ -26,8 +26,7 @@ public class PayListener extends NotificationListenerService {
      * 服务当前有没有被系统挂上。
      *
      * <p>这个标志是「通知能不能收到」的唯一真相：{@code onListenerConnected} 里置真、
-     * 断开时置假。设置页拿它显示真实状态，{@link ListenerGuard} 拿它决定要不要重绑。
-     * 不能靠「权限勾没勾」代替——那个开关和真实绑定会脱钩。
+     * 断开时置假。界面拿它显示真实状态——不是拿「权限勾没勾」代替，那个开关和真实绑定会脱钩。
      */
     private static volatile boolean CONNECTED;
 
@@ -61,19 +60,13 @@ public class PayListener extends NotificationListenerService {
      * 不会因为重连一次就多出一笔账。
      */
     private void catchUp() {
-        android.util.Log.i("QuietLedger", "补漏扫描开始");
         StatusBarNotification[] list;
         try {
             list = getActiveNotifications();
         } catch (Throwable t) {
-            android.util.Log.i("QuietLedger", "补漏扫描失败: " + t);
             return;
         }
-        if (list == null || list.length == 0) {
-            android.util.Log.i("QuietLedger", "补漏扫描：通知栏是空的");
-            return;
-        }
-        android.util.Log.i("QuietLedger", "补漏扫描：通知栏里还有 " + list.length + " 条");
+        if (list == null || list.length == 0) return;
         int handled = 0;
         for (StatusBarNotification sbn : list) {
             if (sbn == null || sbn.getNotification() == null) continue;
@@ -81,16 +74,14 @@ public class PayListener extends NotificationListenerService {
             if (channel == null) continue;
             handled++;
             try {
-                android.os.Bundle ex = sbn.getNotification().extras;
-                android.util.Log.i("QuietLedger", "补漏候选 " + channel
-                        + " :: " + ex.getCharSequence("android.title")
-                        + " :: " + ex.getCharSequence("android.text"));
                 handleSafely(channel, sbn.getNotification(), sbn.getPostTime());
             } catch (Throwable ignored) {
                 // 单条失败不影响后面的
             }
         }
-        android.util.Log.i("QuietLedger", "补漏扫描：其中 " + handled + " 条属于可记录渠道");
+        // 只记条数，不记任何通知内容——日志里不该出现别人的标题和正文
+        android.util.Log.i("QuietLedger", "补漏扫描完成：通知栏 " + list.length
+                + " 条，其中 " + handled + " 条属于可记录渠道");
     }
 
     @Override

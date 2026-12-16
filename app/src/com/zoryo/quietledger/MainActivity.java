@@ -42,12 +42,6 @@ public class MainActivity extends BaseActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        // 先把守夜人拉起来。它越早活下来，系统越不容易把监听绑定收走
-        if (prefs().getBoolean("keeper", true)) {
-            KeeperService.start(this);
-        }
-        askNotificationPermission();
-
         monthLabel = findViewById(R.id.monthLabel);
         prevMonth = findViewById(R.id.prevMonth);
         nextMonth = findViewById(R.id.nextMonth);
@@ -89,13 +83,11 @@ public class MainActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         applySecure();
-        // 每次回到首页都体检一次。覆盖安装、系统清后台之后，权限勾选还在、
-        // 服务绑定已经丢了，只有主动重绑才救得回来——不然就是永久静默
-        ListenerGuard.ensureBound(this);
+        // 回到首页只做检查，不做任何修复动作：授权状态和绑定状态是什么就显示什么。
         int off = prefs().getInt("month_offset", monthOffset);
         monthOffset = Math.min(0, off);
-        // 绑定是异步的：从打开 App 到系统真把服务挂回来要几秒。这期间横幅显示「正在自动修复」，
-        // 连上之后必须自己消失——一直挂着会让人以为坏了，实际早好了
+        // 系统重绑是异步的，通常几秒内完成。横幅先按当前真实状态画，
+        // 连上之后再刷新一次让它自己消失——只刷界面，不主动求重绑。
         recheckLeft = 6;
         refresh();
     }
@@ -122,16 +114,6 @@ public class MainActivity extends BaseActivity {
      * Android 13 起，前台服务那条常驻通知要用户点头才显示。
      * 就算不给，服务照样能跑、照样能收到通知，只是通知栏看不见它——所以这里失败也不阻断。
      */
-    private void askNotificationPermission() {
-        if (Build.VERSION.SDK_INT < 33) return;
-        if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
-                == PackageManager.PERMISSION_GRANTED) return;
-        try {
-            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 71);
-        } catch (Throwable ignored) {
-        }
-    }
-
     private boolean listenerOn() {
         String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         return flat != null && flat.contains(getPackageName());
@@ -192,12 +174,9 @@ public class MainActivity extends BaseActivity {
             warnBody.setText("不开这一项，App 收不到微信和支付宝的付款通知，账就进不来。点这里去打开。");
             warnBanner.setVisibility(View.VISIBLE);
         } else if (!live) {
-            warnTitle.setText(ListenerGuard.canHeal(this)
-                    ? "通知监听断了，正在自动修复"
-                    : "通知监听断了，支付通知进不来");
-            warnBody.setText(ListenerGuard.canHeal(this)
-                    ? "系统把监听服务摘掉了，App 正在把它重新挂上。如果一直这样，点这里手动关掉再打开一次。"
-                    : "系统把监听服务摘掉了。点这里去把「通知使用权」关掉再打开，或者重启手机。");
+            warnTitle.setText("通知监听没有连上");
+            warnBody.setText("授权还在，但系统没有把监听服务挂上，这期间的支付通知会漏。"
+                    + "点这里去把「通知使用权」关掉再打开一次。");
             warnBanner.setVisibility(View.VISIBLE);
         } else {
             warnBanner.setVisibility(View.GONE);
