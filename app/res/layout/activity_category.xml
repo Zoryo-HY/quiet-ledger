@@ -383,6 +383,41 @@
                 android:textSize="10sp"
                 android:lineSpacingExtra="4dp"
                 android:layout_marginTop="18dp" />
+
+            <!--
+              缺口要有出口。说了「哪里可能记漏了」，就得能点进去补或者去认领退款；
+              只描述问题不给按钮，等于把话说完就走。
+            -->
+            <LinearLayout
+                android:id="@+id/gapActions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingTop="12dp">
+
+                <TextView
+                    android:id="@+id/linkPendingRefunds"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="待关联退款 ›"
+                    android:textColor="@color/gold"
+                    android:textSize="12sp"
+                    android:letterSpacing="0.02"
+                    android:paddingRight="18dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/linkAddMissing"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="补记一笔 ›"
+                    android:textColor="@color/gold"
+                    android:textSize="12sp"
+                    android:letterSpacing="0.02"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 

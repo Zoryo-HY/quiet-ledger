@@ -892,6 +892,118 @@ public class Ledger extends SQLiteOpenHelper {
         return n;
     }
 
+    /** 全时段还没挂上原账的退款几笔。分析页那个入口要一直亮着，不能只按当月算 */
+    public int refundPendingTotal() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM txn WHERE kind=2 AND refund_of=0", null);
+        int n = 0;
+        try {
+            if (c.moveToFirst()) n = c.getInt(0);
+        } finally {
+            c.close();
+        }
+        return n;
+    }
+
+    /**
+     * 还没挂上原账的退款，集中页用。按时间倒序，最近的排前面。
+     * 全时段取，不按月份切——一笔没对上的退款可能拖了两个月，按月翻就找不到了。
+     */
+    public List<Row> pendingRefunds(int limit) {
+        List<Row> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + COLS + " FROM txn WHERE kind=2 AND refund_of=0 ORDER BY ts DESC LIMIT ?",
+                new String[]{String.valueOf(limit)});
+        try {
+            while (c.moveToNext()) {
+                out.add(rowOf(c));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /**
+     * 给一笔退款列候选原账。
+     *
+     * <p>和 {@link #findRefundTarget} 的分工要说清楚：那边是<b>自动</b>挂，只认硬证据，
+     * 商户名对不上就宁可空着；这边是把候选摆出来给<b>用户认</b>，所以不要求商户名对上，
+     * 只保证三条：金额够、时间在原账之后、180 天以内。
+     * 商户名对得上的排最前——那是人最好认的线索。
+     *
+     * <p>已经退满的消费不进候选：把它挂上去只会让两笔退款叠在同一单上。
+     */
+    public List<Row> refundCandidates(int refundCents, long refundTs, String merchant, int limit) {
+        List<Row> out = new ArrayList<>();
+        if (refundCents <= 0) return out;
+
+        // 一次把「每笔原账已经退过多少」取出来，别在循环里一条条查
+        Map<Long, Long> paired = new HashMap<>();
+        Cursor p = getReadableDatabase().rawQuery(
+                "SELECT refund_of, SUM(cents) FROM txn WHERE kind=2 AND refund_of>0 GROUP BY refund_of", null);
+        try {
+            while (p.moveToNext()) paired.put(p.getLong(0), p.getLong(1));
+        } finally {
+            p.close();
+        }
+
+        long floor = refundTs - 180L * 24 * 3600 * 1000;
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + COLS + " FROM txn"
+                        + " WHERE kind=0 AND in_expense=1 AND cents>=? AND ts<? AND ts>=?"
+                        + " ORDER BY ts DESC LIMIT 120",
+                new String[]{String.valueOf(refundCents), String.valueOf(refundTs),
+                        String.valueOf(floor)});
+        try {
+            while (c.moveToNext()) {
+                Row r = rowOf(c);
+                Long done = paired.get(r.id);
+                if (done != null && r.cents - done < refundCents) continue;
+                out.add(r);
+            }
+        } finally {
+            c.close();
+        }
+
+        final String m = merchant == null ? "" : merchant.trim();
+        Collections.sort(out, new Comparator<Row>() {
+            @Override
+            public int compare(Row a, Row b) {
+                boolean sa = !m.isEmpty() && Import.sameMerchant(a.merchant, m);
+                boolean sb = !m.isEmpty() && Import.sameMerchant(b.merchant, m);
+                if (sa != sb) return sa ? -1 : 1;
+                return Long.compare(b.ts, a.ts);
+            }
+        });
+        return out.size() > limit ? new ArrayList<>(out.subList(0, limit)) : out;
+    }
+
+    /**
+     * 手动把一笔退款挂到某笔消费上。
+     *
+     * <p>这是全项目唯一允许"凭人判断改账"的地方——自动挂账宁可空着都不猜，
+     * 但用户自己知道退的是哪一单，他说了算。分类跟着原账走，好让分类排行里
+     * 看得见「吃饭被退回去一部分」。
+     */
+    public boolean linkRefund(long refundId, long targetId) {
+        if (refundId <= 0 || targetId <= 0 || refundId == targetId) return false;
+        Row r = row(refundId);
+        Row t = row(targetId);
+        if (r == null || t == null) return false;
+        if (r.kind != 2 || t.kind != 0 || !t.inExpense) return false;
+
+        ContentValues v = new ContentValues();
+        v.put("refund_of", targetId);
+        if (t.category != null && !t.category.isEmpty()) {
+            v.put("category", t.category);
+            // 系统照原账推的，不是用户选的，也不是账单给的
+            v.put("category_src", 0);
+        }
+        return getWritableDatabase().update("txn", v, "_id=?",
+                new String[]{String.valueOf(refundId)}) > 0;
+    }
+
     /** 手动补一笔。用户明确知道漏了哪一笔时的唯一出口，来源记成 manual，以后导账单也不会重复 */
     public long addManual(long ts, int cents, String merchant, String category, String note) {
         if (cents <= 0) return 0;
@@ -1013,6 +1125,15 @@ public class Ledger extends SQLiteOpenHelper {
     private static final String COLS =
             "_id, ts, cents, channel, merchant, category, kind, suspect, note, in_expense, refund_of"
                     + ", merchant_src, category_src";
+
+    /** 从一行 txn（列序必须和 {@link #COLS} 一致）读出 Row，商户名与备注解密 */
+    private static Row rowOf(Cursor c) {
+        String m = Crypto.decrypt(c.getString(4));
+        return new Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3),
+                m == null ? "已加密" : m, c.getString(5), c.getInt(6), c.getInt(7) == 1,
+                Crypto.decrypt(c.getString(8)), c.getInt(9) == 1, c.getLong(10),
+                c.getInt(11), c.getInt(12));
+    }
 
     public Cursor recent(int limit) {
         SQLiteDatabase db = getReadableDatabase();

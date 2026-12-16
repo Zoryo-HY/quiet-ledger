@@ -243,7 +243,8 @@ public class MainActivity extends BaseActivity {
                     addDayHeader(dayKey, ts);
                     lastDay = dayKey;
                 }
-                addRow(id, merchant, d, category, cents, kind, suspect, note, inExpense);
+                addRow(id, merchant, d, category, cents, kind, suspect, note, inExpense,
+                        channel, cur.getInt(11));
                 rows++;
             }
         } finally {
@@ -369,7 +370,8 @@ public class MainActivity extends BaseActivity {
     }
 
     private void addRow(final long id, final String merchant, Date d, final String category,
-                        int cents, int kind, boolean suspect, final String note, final boolean inExpense) {
+                        int cents, int kind, boolean suspect, final String note, final boolean inExpense,
+                        String channel, int merchantSrc) {
         View row = LayoutInflater.from(this).inflate(R.layout.item_txn, list, false);
         TextView glyph = row.findViewById(R.id.icon);
         TextView m = row.findViewById(R.id.merchant);
@@ -382,6 +384,13 @@ public class MainActivity extends BaseActivity {
         StringBuilder sb = new StringBuilder();
         sb.append(cat).append(" · ").append(hm.format(d));
         if (kind == 2) sb.append(" · 退款");
+        // 来源标记只标「不正常默认」的两种：手打的、账单核对过的。
+        // 通知记下的是这个 App 的常态，每条都标一遍等于没标
+        if ("手动".equals(channel)) {
+            sb.append(" · 手动");
+        } else if (merchantSrc == 1) {
+            sb.append(" · 已对账单");
+        }
         if (!inExpense && kind != 2) sb.append(" · 不计入");
         if (suspect) sb.append(" · 疑似重复");
         if (note != null && !note.isEmpty()) sb.append(" · ").append(note);

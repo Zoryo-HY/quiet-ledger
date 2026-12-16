@@ -260,9 +260,21 @@
                 android:layout_marginTop="20dp" />
 
             <TextView
+                android:id="@+id/linkRefund"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="这条记录来自系统通知，不是支付平台开具的凭证。金额与商户以你的支付记录为准。"
+                android:text="关联原单 ›"
+                android:textColor="@color/gold"
+                android:textSize="12sp"
+                android:letterSpacing="0.02"
+                android:paddingTop="14dp"
+                android:paddingBottom="14dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="这条记录不是支付平台开具的凭证。金额与商户以你的支付记录为准。"
                 android:textColor="@color/ink3"
                 android:textSize="10sp"
                 android:alpha="0.8"

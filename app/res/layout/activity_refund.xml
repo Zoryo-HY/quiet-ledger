@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  退款待关联。不改账、不猜账，只把没对上的退款排在一条线上，让用户自己指认。
+  和月报同一套写法：无卡片、细线分隔、金额靠右、动作是那行赭金小字。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/bg">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none"
+        android:clipToPadding="false">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:paddingBottom="28dp">
+
+            <TextView
+                android:id="@+id/back"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="‹ 分析"
+                android:textColor="@color/ink3"
+                android:textSize="11sp"
+                android:letterSpacing="0.1"
+                android:layout_marginTop="24dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:paddingRight="12dp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="退款待关联"
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:letterSpacing="0.24"
+                android:layout_marginTop="18dp" />
+
+            <TextView
+                android:id="@+id/refundHead"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/ink"
+                android:textSize="22sp"
+                android:lineSpacingExtra="6dp"
+                android:layout_marginTop="12dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="退款通知里常常只有「微信支付」四个字，没有商户名、没有订单号。猜一个原账容易挂错，所以这里不猜——你指认哪一笔，就记哪一笔。"
+                android:textColor="@color/ink2"
+                android:textSize="12sp"
+                android:lineSpacingExtra="5dp"
+                android:layout_marginTop="14dp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/line"
+                android:layout_marginTop="18dp" />
+
+            <LinearLayout
+                android:id="@+id/refundList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/refundEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="每一笔退款都对上原消费了。这里空着反而是好事。"
+                android:textColor="@color/ink3"
+                android:textSize="12sp"
+                android:lineSpacingExtra="5dp"
+                android:layout_marginTop="18dp"
+                android:visibility="gone" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/line"
+                android:layout_marginTop="18dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="导一次官方账单，带上商户名，这里的会自己重新对一遍；对不上的再来手动选。\n没挂上的退款仍然按负数冲减当月支出，所以总额不会被多算，只是看不出退的是哪一单。"
+                android:textColor="@color/ink3"
+                android:textSize="10sp"
+                android:lineSpacingExtra="4dp"
+                android:layout_marginTop="16dp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

@@ -300,6 +300,12 @@ public class SearchActivity extends BaseActivity {
         StringBuilder sb = new StringBuilder();
         sb.append(cat).append(" · ").append(stamp.format(new Date(row.ts)));
         if (row.kind == 2) sb.append(row.refundOf > 0 ? " · 退款（已关联原账）" : " · 退款（待关联）");
+        // 和首页同一套标记规则：只标手打的和账单核对过的
+        if ("手动".equals(row.channel)) {
+            sb.append(" · 手动");
+        } else if (row.merchantSrc == 1) {
+            sb.append(" · 已对账单");
+        }
         if (!row.inExpense && row.kind != 2) sb.append(" · 不计入");
         if (row.suspect) sb.append(" · 疑似重复");
         if (row.note != null && !row.note.isEmpty()) sb.append(" · ").append(row.note);

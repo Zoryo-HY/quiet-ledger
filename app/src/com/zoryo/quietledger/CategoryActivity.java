@@ -22,9 +22,9 @@ import java.util.Locale;
 public class CategoryActivity extends BaseActivity {
 
     private TextView monthLabel, total, subtitle, prevMonth, nextMonth;
-    private TextView coverageText, evidenceToggle;
+    private TextView coverageText, evidenceToggle, linkPendingRefunds;
     private android.widget.ScrollView scroll;
-    private LinearLayout insightBox, cardCat, cardMerchant, cardChart;
+    private LinearLayout insightBox, cardCat, cardMerchant, cardChart, gapActions;
     private DayChart chart;
     private LinearLayout catList, merchantList, habitCard, weekdayBox, periodBox, smallCard, smallList;
     private LinearLayout fixedCard, fixedList;
@@ -49,6 +49,8 @@ public class CategoryActivity extends BaseActivity {
         cardMerchant = findViewById(R.id.cardMerchant);
         cardChart = findViewById(R.id.cardChart);
         coverageText = findViewById(R.id.coverageText);
+        gapActions = findViewById(R.id.gapActions);
+        linkPendingRefunds = findViewById(R.id.linkPendingRefunds);
         evidenceToggle = findViewById(R.id.evidenceToggle);
         evidenceToggle.setOnClickListener(v -> toggleEvidence());
         chart = findViewById(R.id.chart);
@@ -69,6 +71,11 @@ public class CategoryActivity extends BaseActivity {
 
         prevMonth.setOnClickListener(v -> shiftMonth(-1));
         nextMonth.setOnClickListener(v -> shiftMonth(1));
+
+        // 缺口要有出口：一个去认领退款，一个去补记漏掉的那笔
+        linkPendingRefunds.setOnClickListener(v -> RefundActivity.open(this));
+        findViewById(R.id.linkAddMissing).setOnClickListener(v ->
+                startActivity(new Intent(this, AddActivity.class)));
     }
 
     @Override
@@ -146,6 +153,9 @@ public class CategoryActivity extends BaseActivity {
 
         String cov = coverageText(db);
         coverageText.setText(cov);
+        // 有待关联的退款才给这个入口；没有就别在版面上留一个点了没反应的字
+        linkPendingRefunds.setVisibility(
+                db.refundPendingTotal() > 0 ? View.VISIBLE : View.GONE);
 
         if (count == 0) {
             subtitle.setText(label + "还没有记录");
@@ -192,7 +202,7 @@ public class CategoryActivity extends BaseActivity {
     private void applyEvidenceState() {
         // 每次都现取字段，不要在 onCreate 里预先存一份数组——
         // 那份数组是在 findViewById 还没跑完时建的，固定支出这些会是 null 被静默跳过
-        View[] always = {cardCat, cardChart, cardMerchant, coverageText};
+        View[] always = {cardCat, cardChart, cardMerchant, coverageText, gapActions};
         // 固定支出 / 什么时候花 / 小额高频有没有内容，由各自的 show 方法判定，这里不去覆盖
         View[] conditional = {fixedCard, habitCard, smallCard};
         if (!evidenceOpen) {
