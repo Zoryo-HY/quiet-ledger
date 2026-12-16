@@ -9,6 +9,7 @@
     android:background="@color/bg">
 
     <ScrollView
+        android:id="@+id/scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -141,67 +142,57 @@
                 android:letterSpacing="0.04"
                 android:layout_marginTop="8dp" />
 
-            <!-- 本月变化：先回答「比上月多花了没有、因为什么」 -->
+            <!--
+              第一层：结论。三句话，最多三张信息卡。
+              变了什么 / 为什么变 / 哪里可能记漏了——每句都能点进下面的证据。
+              数据不足时这里直接写「暂时无法比较」，不硬凑洞察。
+            -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:background="@drawable/ql_card"
-                android:padding="16dp"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="14dp"
                 android:layout_marginTop="24dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="本月变化"
+                    android:text="消费月报"
                     android:textColor="@color/ink3"
                     android:textSize="10sp"
                     android:letterSpacing="0.16" />
 
                 <LinearLayout
+                    android:id="@+id/insightBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="bottom"
-                    android:layout_marginTop="11dp">
+                    android:orientation="vertical"
+                    android:layout_marginTop="6dp" />
 
-                    <TextView
-                        android:id="@+id/deltaBig"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="—"
-                        android:textColor="@color/ink"
-                        android:textSize="30sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="-0.02"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false" />
-
-                    <TextView
-                        android:id="@+id/deltaUnit"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:layout_height="wrap_content"
-                        android:text=""
-                        android:textColor="@color/ink3"
-                        android:textSize="11sp"
-                        android:paddingLeft="9dp"
-                        android:paddingBottom="4dp" />
-                </LinearLayout>
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:background="@color/line"
+                    android:layout_marginTop="10dp" />
 
                 <TextView
-                    android:id="@+id/compareText"
+                    android:id="@+id/insightFoot"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text=""
-                    android:textColor="@color/ink2"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="5dp"
+                    android:text="所有结论仅基于已记录的数据，不代表全部实际消费。点开能看到依据。"
+                    android:textColor="@color/ink3"
+                    android:textSize="10sp"
+                    android:lineSpacingExtra="3dp"
                     android:layout_marginTop="10dp" />
             </LinearLayout>
 
             <!-- 分类排行 -->
             <LinearLayout
+                android:id="@+id/cardCat"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
@@ -355,6 +346,7 @@
 
             <!-- 商户排行 -->
             <LinearLayout
+                android:id="@+id/cardMerchant"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"

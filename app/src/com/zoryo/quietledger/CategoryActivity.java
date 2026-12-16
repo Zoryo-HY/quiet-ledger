@@ -21,8 +21,10 @@ import java.util.Locale;
  */
 public class CategoryActivity extends BaseActivity {
 
-    private TextView monthLabel, total, subtitle, prevMonth, nextMonth, compareText;
-    private TextView deltaBig, deltaUnit, coverageText;
+    private TextView monthLabel, total, subtitle, prevMonth, nextMonth;
+    private TextView coverageText;
+    private android.widget.ScrollView scroll;
+    private LinearLayout insightBox, cardCat, cardMerchant;
     private DayChart chart;
     private LinearLayout catList, merchantList, habitCard, weekdayBox, periodBox, smallCard, smallList;
     private LinearLayout fixedCard, fixedList;
@@ -39,9 +41,10 @@ public class CategoryActivity extends BaseActivity {
         subtitle = findViewById(R.id.subtitle);
         prevMonth = findViewById(R.id.prevMonth);
         nextMonth = findViewById(R.id.nextMonth);
-        compareText = findViewById(R.id.compareText);
-        deltaBig = findViewById(R.id.deltaBig);
-        deltaUnit = findViewById(R.id.deltaUnit);
+        scroll = findViewById(R.id.scroll);
+        insightBox = findViewById(R.id.insightBox);
+        cardCat = findViewById(R.id.cardCat);
+        cardMerchant = findViewById(R.id.cardMerchant);
         coverageText = findViewById(R.id.coverageText);
         chart = findViewById(R.id.chart);
         catList = findViewById(R.id.catList);
@@ -134,7 +137,7 @@ public class CategoryActivity extends BaseActivity {
                 : Range.end(monthOffset - 1);
         long prevSum = db.sumCents(prevFrom, prevTo);
         List<Ledger.Delta> deltas = db.categoryDelta(from, to, prevFrom, prevTo);
-        showDelta(sum, prevSum, deltas);
+        showInsights(db, prevFrom, prevTo);
 
         String cov = coverageText(db);
         coverageText.setText(cov);
@@ -343,46 +346,63 @@ public class CategoryActivity extends BaseActivity {
     }
 
     /**
-     * 「多花了多少、因为什么」。
-     * 大字只放百分比，归因放在下面一行：变化最大的一两个分类。
+     * 第一层：三句话。变了什么 / 为什么变 / 哪里可能记漏了。
+     *
+     * <p>这里只放结论，不放图表。结论由 {@link Insight} 算，算不出来就直接写
+     * 「暂时无法比较」，绝不为填满版面造一条洞察。
      */
-    private void showDelta(long sum, long prev, List<Ledger.Delta> deltas) {
-        String when = monthOffset == 0 ? "较上月同期" : "较上月";
-        if (prev <= 0) {
-            deltaBig.setText("—");
-            deltaUnit.setText(monthOffset == 0 ? "上月同期还没有记录" : "上月还没有记录");
-            compareText.setText("上个月没有账，这份没有办法比较。等用过一个月，这里就会有变化可看。");
-            return;
-        }
+    private void showInsights(Ledger db, long prevFrom, long prevTo) {
+        insightBox.removeAllViews();
+        List<Insight.Line> lines = Insight.build(db, from, to, prevFrom, prevTo, monthOffset == 0);
+        for (Insight.Line l : lines) insightBox.addView(insightRow(l));
+    }
 
-        long diff = sum - prev;
-        double pct = diff * 100.0 / prev;
-        if (Math.abs(pct) < 0.5) {
-            deltaBig.setText("持平");
-            deltaUnit.setText(when);
-        } else {
-            deltaBig.setText(String.format(Locale.CHINA, "%s%.1f%%", diff > 0 ? "+" : "−", Math.abs(pct)));
-            deltaUnit.setText(when + " · " + (diff > 0 ? "多花" : "少花")
-                    + " ¥" + MainActivity.money(Math.abs(diff)));
-        }
+    private View insightRow(final Insight.Line l) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(11), 0, dp(11));
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("上月 ¥").append(MainActivity.money(prev))
-                .append(" → 这个月 ¥").append(MainActivity.money(sum));
+        TextView label = new TextView(this);
+        label.setText(l.label);
+        label.setTextSize(10f);
+        label.setTextColor(getColor(R.color.ink3));
+        label.setLetterSpacing(0.16f);
+        box.addView(label);
 
-        int shown = 0;
-        for (Ledger.Delta d : deltas) {
-            if (d.diff() == 0) continue;
-            if (shown == 0) sb.append("\n主要变化：");
-            if (shown > 0) sb.append("、");
-            sb.append(d.category).append(' ')
-                    .append(d.diff() > 0 ? "+" : "−").append("¥")
-                    .append(MainActivity.money(Math.abs(d.diff())));
-            shown++;
-            if (shown >= 2) break;
+        TextView body = new TextView(this);
+        body.setText(l.body);
+        body.setTextSize(13f);
+        body.setTextColor(getColor(l.gated ? R.color.ink3 : R.color.ink));
+        body.setLineSpacing(dp(4), 1f);
+        body.setPadding(0, dp(6), 0, 0);
+        box.addView(body);
+
+        if (!l.gated) {
+            TextView action = new TextView(this);
+            action.setText(l.actionText());
+            action.setTextSize(11f);
+            action.setTextColor(getColor(R.color.gold));
+            action.setPadding(0, dp(6), 0, 0);
+            box.addView(action);
+
+            // 结论必须能追溯：点进去就是支撑这句话的那一段证据
+            box.setOnClickListener(v -> jumpTo(l.target));
         }
-        if (shown == 0) sb.append("\n各类都没怎么变。");
-        compareText.setText(sb.toString());
+        return box;
+    }
+
+    /** 滚到证据区。offset 用窗口坐标算，避免逐层累加 getTop() 出错 */
+    private void jumpTo(int target) {
+        View v = target == Insight.T_CHANGE ? cardCat
+                : target == Insight.T_WHY ? cardMerchant : coverageText;
+        if (v == null) return;
+        int[] a = new int[2];
+        scroll.getLocationInWindow(a);
+        int[] b = new int[2];
+        v.getLocationInWindow(b);
+        scroll.smoothScrollTo(0, Math.max(0, scroll.getScrollY() + (b[1] - a[1]) - dp(14)));
+        v.animate().alpha(0.5f).setDuration(120).withEndAction(
+                () -> v.animate().alpha(1f).setDuration(320).start()).start();
     }
 
     /** 工作日 / 周末、一天四个时段。只说明事实，不评价 */
