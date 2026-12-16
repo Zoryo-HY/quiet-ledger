@@ -39,6 +39,58 @@ public class PayListener extends NotificationListenerService {
     public void onListenerConnected() {
         super.onListenerConnected();
         CONNECTED = true;
+        // 补漏：服务断开期间到达的通知，如果还挂在通知栏里，这里一次性补上。
+        // 通知监听没有「历史记录」这种东西，错过了就是错过了——但通知栏里还留着的能捞回来。
+        WORKER.execute(() -> {
+            try {
+                // 刚连上时系统的通知缓存可能还没同步完，稍等一下再读
+                Thread.sleep(1200L);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            catchUp();
+        });
+    }
+
+    /**
+     * 扫一遍当前还挂在通知栏里的通知，把错过的补记上。
+     *
+     * <p>去重靠的是指纹里带的时间桶，而这里用的是通知的原始投递时间，
+     * 和实时收到时算出来的指纹完全一致——已经记过的会被 {@code db.add} 判为重复跳过，
+     * 不会因为重连一次就多出一笔账。
+     */
+    private void catchUp() {
+        android.util.Log.i("QuietLedger", "补漏扫描开始");
+        StatusBarNotification[] list;
+        try {
+            list = getActiveNotifications();
+        } catch (Throwable t) {
+            android.util.Log.i("QuietLedger", "补漏扫描失败: " + t);
+            return;
+        }
+        if (list == null || list.length == 0) {
+            android.util.Log.i("QuietLedger", "补漏扫描：通知栏是空的");
+            return;
+        }
+        android.util.Log.i("QuietLedger", "补漏扫描：通知栏里还有 " + list.length + " 条");
+        int handled = 0;
+        for (StatusBarNotification sbn : list) {
+            if (sbn == null || sbn.getNotification() == null) continue;
+            String channel = Notify.channelOf(sbn.getPackageName());
+            if (channel == null) continue;
+            handled++;
+            try {
+                android.os.Bundle ex = sbn.getNotification().extras;
+                android.util.Log.i("QuietLedger", "补漏候选 " + channel
+                        + " :: " + ex.getCharSequence("android.title")
+                        + " :: " + ex.getCharSequence("android.text"));
+                handleSafely(channel, sbn.getNotification(), sbn.getPostTime());
+            } catch (Throwable ignored) {
+                // 单条失败不影响后面的
+            }
+        }
+        android.util.Log.i("QuietLedger", "补漏扫描：其中 " + handled + " 条属于可记录渠道");
     }
 
     @Override

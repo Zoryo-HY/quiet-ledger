@@ -82,7 +82,9 @@ public final class ListenerGuard {
 
         try {
             NotificationListenerService.requestRebind(me(c));
-        } catch (Throwable ignored) {
+            android.util.Log.i("QuietLedger", "requestRebind 已发出");
+        } catch (Throwable t) {
+            android.util.Log.i("QuietLedger", "requestRebind 失败: " + t);
         }
         return true;
     }
@@ -113,8 +115,10 @@ public final class ListenerGuard {
                     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     android.content.pm.PackageManager.DONT_KILL_APP);
         } catch (Throwable t) {
+            android.util.Log.i("QuietLedger", "heavyHeal 禁用组件失败: " + t);
             return false;
         }
+        android.util.Log.i("QuietLedger", "heavyHeal 已禁用组件，500ms 后启用");
         reEnable(app, cn, 0);
         return true;
     }
@@ -129,6 +133,7 @@ public final class ListenerGuard {
                 ok = true;
             } catch (Throwable ignored) {
             }
+            android.util.Log.i("QuietLedger", "heavyHeal 重新启用组件 attempt=" + attempt + " ok=" + ok);
             if (!ok && attempt < 3) {
                 reEnable(app, cn, attempt + 1);
             }

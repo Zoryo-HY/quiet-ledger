@@ -1655,6 +1655,17 @@ public class Ledger extends SQLiteOpenHelper {
         getWritableDatabase().update("txn", v, "_id=?", new String[]{String.valueOf(id)});
     }
 
+    /**
+     * 删掉单独一笔。没有回收站，删了就是删了，所以调用方必须先确认。
+     *
+     * <p>以前只有「清空全部」这一条路：示例数据里混了一条真账，想删那条就只能连真账一起清掉。
+     * 指纹不单独存表，删了这笔等于把指纹也放开了——同一条通知再被投递一次会重新记上，
+     * 这个行为是对的，那本来就是一笔真实的账。
+     */
+    public void remove(long id) {
+        getWritableDatabase().delete("txn", "_id=?", new String[]{String.valueOf(id)});
+    }
+
     public void clearAll() {
         SQLiteDatabase db = getWritableDatabase();
         db.delete("txn", null, null);

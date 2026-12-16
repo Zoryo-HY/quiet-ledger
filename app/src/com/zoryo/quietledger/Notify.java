@@ -89,6 +89,16 @@ public final class Notify {
     /** 退款类。这类不是「又收到一笔钱」，是把原来的支出退回来，要单独记一笔负数 */
     static final String[] REFUND = {"退款", "退回", "已退"};
 
+    /**
+     * 营销 / 红包广告的特征。这类通知金额「看着像」，但从来不是一笔真实交易：
+     * 「你有淘宝闪购满35减12元红包今晚失效」曾被当成「资金往来 12.00」记进账单。
+     * 挡在解析最前面，比在词表里逐个堵漏可靠。
+     */
+    static final Pattern P_AD = Pattern.compile(
+            "满\\s*\\d+(\\.\\d+)?\\s*(元)?\\s*(减|立减)"
+                    + "|\\d+(\\.\\d+)?\\s*元红包"
+                    + "|红包[^，。；]{0,12}(失效|过期|可用|领取|限时|抢|活动|闪购|券|雨)");
+
     private Notify() {
     }
 
@@ -110,6 +120,12 @@ public final class Notify {
         // 先剥掉聚合摘要的前缀，再进正题：「[2条]微信支付: 已支付¥299.50」
         body = P_GROUP.matcher(body).replaceAll("").trim();
         if (body.isEmpty()) return p;
+
+        // 营销广告挡在最前面：它们金额和词表都能骗过解析，但从来不是一笔真交易
+        if (P_AD.matcher(body).find()) {
+            p.reason = "营销/红包广告，不算账";
+            return p;
+        }
 
         // 银行推送里「余额」「尾号」会抢走金额和商户，先洗一遍再解析
         String text = "银行".equals(s.channel) ? cleanBank(body) : body;

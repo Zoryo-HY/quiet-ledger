@@ -47,7 +47,7 @@ final class EditPanel {
         state.setLineSpacing(dp(act, 4), 1f);
         box.addView(state);
 
-        final String[] items = {"改分类", "改商户名", "写备注", inExpense ? "不算支出" : "算作支出"};
+        final String[] items = {"改分类", "改商户名", "写备注", inExpense ? "不算支出" : "算作支出", "删除这笔"};
         final Runnable[] actions = {
                 () -> fixCategory(act, id, merchant, category, cb),
                 () -> fixMerchant(act, id, merchant, cb),
@@ -58,15 +58,21 @@ final class EditPanel {
                     Toast.makeText(act, inExpense ? "已设为不计入支出" : "已设为计入支出",
                             Toast.LENGTH_SHORT).show();
                 },
+                () -> confirmDelete(act, id, cb),
         };
 
         final AlertDialog[] ref = new AlertDialog[1];
         for (int i = 0; i < items.length; i++) {
             final int idx = i;
-            box.addView(actionRow(act, items[i], v -> {
+            TextView row = actionRow(act, items[i], v -> {
                 ref[0].dismiss();
                 actions[idx].run();
-            }));
+            });
+            // 删除是不可逆的，色彩上先跟其他几项区分开，别让手指顺手点错
+            if ("删除这笔".equals(items[i])) {
+                row.setTextColor(act.getColor(R.color.red));
+            }
+            box.addView(row);
         }
 
         ref[0] = new AlertDialog.Builder(act)
@@ -77,8 +83,8 @@ final class EditPanel {
         ref[0].show();
     }
 
-    /** 一行可点的操作 + 上方那条发丝线 */
-    private static View actionRow(Activity act, String text, View.OnClickListener click) {
+    /** 一行可点的操作 + 上方那条发丝线。返回文字控件本身，方便调用方单独上色 */
+    private static TextView actionRow(Activity act, String text, View.OnClickListener click) {
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
@@ -95,7 +101,7 @@ final class EditPanel {
         wrap.addView(t);
 
         wrap.setOnClickListener(click);
-        return wrap;
+        return t;
     }
 
     private static int dp(Activity act, int v) {
@@ -155,6 +161,19 @@ final class EditPanel {
                             Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private static void confirmDelete(final Activity act, final long id, final OnChange cb) {
+        new AlertDialog.Builder(act)
+                .setTitle("删掉这一笔？")
+                .setMessage("删了就找不回来了，也没有回收站。只想让它不影响统计的话，用「不算支出」更稳妥。")
+                .setPositiveButton("删除", (d, w) -> {
+                    Ledger.get(act).remove(id);
+                    cb.onChanged();
+                    Toast.makeText(act, "已删除", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("算了", null)
                 .show();
     }
 

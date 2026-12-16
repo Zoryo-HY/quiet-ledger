@@ -30,6 +30,8 @@ public class MainActivity extends BaseActivity {
     private TextView warnTitle, warnBody;
     /** 0 是本月，-1 是上月 */
     private int monthOffset;
+    /** 断线横幅还剩几次复查机会 */
+    private int recheckLeft;
 
     private final SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.CHINA);
     private final SimpleDateFormat dayHead = new SimpleDateFormat("M 月 d 日", Locale.CHINA);
@@ -92,7 +94,24 @@ public class MainActivity extends BaseActivity {
         ListenerGuard.ensureBound(this);
         int off = prefs().getInt("month_offset", monthOffset);
         monthOffset = Math.min(0, off);
+        // 绑定是异步的：从打开 App 到系统真把服务挂回来要几秒。这期间横幅显示「正在自动修复」，
+        // 连上之后必须自己消失——一直挂着会让人以为坏了，实际早好了
+        recheckLeft = 6;
         refresh();
+    }
+
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable recheck = new Runnable() {
+        @Override
+        public void run() {
+            refresh();
+        }
+    };
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        ui.removeCallbacks(recheck);
     }
 
     private void openSettings() {
@@ -182,6 +201,14 @@ public class MainActivity extends BaseActivity {
             warnBanner.setVisibility(View.VISIBLE);
         } else {
             warnBanner.setVisibility(View.GONE);
+        }
+
+        // 断线期间每隔几秒自己复查一次。系统重绑通常三五秒内完成，连上了横幅就该消失；
+        // 次数有上限，免得真坏的时候一直空转
+        if (on && !live && recheckLeft > 0) {
+            recheckLeft--;
+            ui.removeCallbacks(recheck);
+            ui.postDelayed(recheck, 3000L);
         }
 
         long last = db.lastCapturedTs();
