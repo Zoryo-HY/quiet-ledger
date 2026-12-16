@@ -64,14 +64,12 @@ final class EditPanel {
         final AlertDialog[] ref = new AlertDialog[1];
         for (int i = 0; i < items.length; i++) {
             final int idx = i;
-            TextView row = actionRow(act, items[i], v -> {
+            // 删除是不可逆的，色彩上先跟其他几项区分开，别让手指顺手点错
+            boolean danger = "删除这笔".equals(items[i]);
+            LinearLayout row = actionRow(act, items[i], danger, v -> {
                 ref[0].dismiss();
                 actions[idx].run();
             });
-            // 删除是不可逆的，色彩上先跟其他几项区分开，别让手指顺手点错
-            if ("删除这笔".equals(items[i])) {
-                row.setTextColor(act.getColor(R.color.red));
-            }
             box.addView(row);
         }
 
@@ -83,8 +81,15 @@ final class EditPanel {
         ref[0].show();
     }
 
-    /** 一行可点的操作 + 上方那条发丝线。返回文字控件本身，方便调用方单独上色 */
-    private static TextView actionRow(Activity act, String text, View.OnClickListener click) {
+    /**
+     * 一行可点的操作 + 上方那条发丝线。
+     *
+     * <p>返回的是这一整行的外层容器，不是里面的文字控件——文字控件已经挂在这个容器上了，
+     * 再往外层 box 里 addView 一次会抛「child already has a parent」，
+     * 长按直接把整个 Activity 崩掉。颜色在外层做，别把子控件递出去。
+     */
+    private static LinearLayout actionRow(Activity act, String text, boolean danger,
+                                          View.OnClickListener click) {
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
@@ -96,12 +101,12 @@ final class EditPanel {
         TextView t = new TextView(act);
         t.setText(text);
         t.setTextSize(15f);
-        t.setTextColor(act.getColor(R.color.ink));
+        t.setTextColor(act.getColor(danger ? R.color.red : R.color.ink));
         t.setPadding(0, dp(act, 14), 0, dp(act, 14));
         wrap.addView(t);
 
         wrap.setOnClickListener(click);
-        return t;
+        return wrap;
     }
 
     private static int dp(Activity act, int v) {
