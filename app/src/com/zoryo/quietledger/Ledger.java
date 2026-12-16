@@ -1681,6 +1681,11 @@ public class Ledger extends SQLiteOpenHelper {
         getWritableDatabase().delete("probe", null, null);
     }
 
+    /** 只清已保存的通知原文，判定记录（渠道、结果、原因）全部保留 */
+    public void clearProbeRaw() {
+        getWritableDatabase().execSQL("UPDATE probe SET raw = ''");
+    }
+
     public void clearAll() {
         SQLiteDatabase db = getWritableDatabase();
         db.delete("txn", null, null);

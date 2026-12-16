@@ -94,10 +94,22 @@ public class SettingsActivity extends BaseActivity {
         swRaw.setChecked(sp.getBoolean("probe_raw", false));
         swRaw.setOnCheckedChangeListener((btn, checked) -> {
             sp.edit().putBoolean("probe_raw", checked).apply();
-            Toast.makeText(this, checked
-                            ? "已开启，之后的通知原文会加密留一份"
-                            : "已关闭，不再记录通知原文",
-                    Toast.LENGTH_SHORT).show();
+            if (checked) {
+                Toast.makeText(this, "已开启，之后的通知原文会加密留一份", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Toast.makeText(this, "已关闭，不再记录新的通知原文", Toast.LENGTH_SHORT).show();
+            // 关掉之后旧原文还躺在库里。清不清由用户决定，绝不替用户删
+            new AlertDialog.Builder(this)
+                    .setTitle("要清掉已经存下的原文吗？")
+                    .setMessage("之后不再记录新的通知原文。已经存下的历史原文要不要一起清掉？\n\n只清正文，不动任何一笔账，也不删判定记录。")
+                    .setPositiveButton("清除历史原文", (d, w) -> {
+                        Ledger.get(this).clearProbeRaw();
+                        Toast.makeText(this, "历史原文已清除", Toast.LENGTH_SHORT).show();
+                        refresh();
+                    })
+                    .setNegativeButton("保留", null)
+                    .show();
         });
 
         findViewById(R.id.btnClearProbe).setOnClickListener(v -> new AlertDialog.Builder(this)

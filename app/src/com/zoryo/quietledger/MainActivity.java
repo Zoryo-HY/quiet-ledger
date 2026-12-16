@@ -103,6 +103,14 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        // 页面不可见了就停复查，别在后台空转
+        ui.removeCallbacks(recheck);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        // 兜一道：销毁之后即使有排队中的复查也一定不会再跑
         ui.removeCallbacks(recheck);
     }
 
@@ -110,10 +118,7 @@ public class MainActivity extends BaseActivity {
         startActivity(new Intent(this, SettingsActivity.class));
     }
 
-    /**
-     * Android 13 起，前台服务那条常驻通知要用户点头才显示。
-     * 就算不给，服务照样能跑、照样能收到通知，只是通知栏看不见它——所以这里失败也不阻断。
-     */
+    /** 系统设置里那个「通知使用权」有没有勾上。只读，不改任何系统设置 */
     private boolean listenerOn() {
         String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         return flat != null && flat.contains(getPackageName());
