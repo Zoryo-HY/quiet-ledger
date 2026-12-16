@@ -27,6 +27,7 @@ public class MainActivity extends BaseActivity {
     private TextView monthLabel, total, subtitle, todayTotal, monthCount, statusChip, prevMonth, nextMonth;
     private TextView compareLine, structText;
     private LinearLayout list, warnBanner, structCard, structBar;
+    private TextView warnTitle, warnBody;
     /** 0 是本月，-1 是上月 */
     private int monthOffset;
 
@@ -55,6 +56,8 @@ public class MainActivity extends BaseActivity {
         statusChip = findViewById(R.id.statusChip);
         list = findViewById(R.id.list);
         warnBanner = findViewById(R.id.warnBanner);
+        warnTitle = findViewById(R.id.warnTitle);
+        warnBody = findViewById(R.id.warnBody);
         compareLine = findViewById(R.id.compareLine);
         structCard = findViewById(R.id.structCard);
         structBar = findViewById(R.id.structBar);
@@ -162,7 +165,24 @@ public class MainActivity extends BaseActivity {
         }
 
         boolean on = listenerOn();
-        warnBanner.setVisibility(on ? View.GONE : View.VISIBLE);
+        boolean live = PayListener.isConnected();
+        // 两种故障分开说：没授权是「永远收不到」，已授权但没连上「系统把服务摘了」。
+        // 后者以前完全不可见——界面写着已授权，实际一条都进不来。
+        if (!on) {
+            warnTitle.setText("通知读取还没授权");
+            warnBody.setText("不开这一项，App 收不到微信和支付宝的付款通知，账就进不来。点这里去打开。");
+            warnBanner.setVisibility(View.VISIBLE);
+        } else if (!live) {
+            warnTitle.setText(ListenerGuard.canHeal(this)
+                    ? "通知监听断了，正在自动修复"
+                    : "通知监听断了，支付通知进不来");
+            warnBody.setText(ListenerGuard.canHeal(this)
+                    ? "系统把监听服务摘掉了，App 正在把它重新挂上。如果一直这样，点这里手动关掉再打开一次。"
+                    : "系统把监听服务摘掉了。点这里去把「通知使用权」关掉再打开，或者重启手机。");
+            warnBanner.setVisibility(View.VISIBLE);
+        } else {
+            warnBanner.setVisibility(View.GONE);
+        }
 
         long last = db.lastCapturedTs();
         if (!on) {

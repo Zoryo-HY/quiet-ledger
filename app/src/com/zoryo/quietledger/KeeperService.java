@@ -28,15 +28,32 @@ public class KeeperService extends Service {
 
     private static final String CH_ID = "ql_keeper";
     private static final int NOTI_ID = 9001;
-    private static final long TICK_MS = 30000L;
+    /** 一切正常时的巡检间隔：五分钟一次就够，没必要一直醒着 */
+    private static final long TICK_HEALTHY = 5 * 60 * 1000L;
+    /** 断开时盯紧一点；连续几次都救不回来就放弃高频，退回常规节奏 */
+    private static final long TICK_BROKEN = 15 * 1000L;
+    private static final int BROKEN_RETRY_LIMIT = 8;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private int failStreak;
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            if (PayListener.isConnected()) {
+                failStreak = 0;
+            } else {
+                failStreak++;
+            }
             ListenerGuard.ensureBound(KeeperService.this);
-            handler.postDelayed(this, TICK_MS);
+            // 轻手段连着三次都没把绑定拉回来，才动重手段（禁用再启用组件）。
+            // 它不是没代价的操作，失败一次就够，不要反复折腾系统
+            if (failStreak == 3) {
+                ListenerGuard.heavyHeal(KeeperService.this);
+            }
+            long next = (failStreak > 0 && failStreak <= BROKEN_RETRY_LIMIT)
+                    ? TICK_BROKEN : TICK_HEALTHY;
+            handler.postDelayed(this, next);
         }
     };
 
@@ -54,6 +71,10 @@ public class KeeperService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // 被系统重建时立刻试一次，不必等第一个巡检周期
+        if (!PayListener.isConnected()) {
+            handler.postDelayed(() -> ListenerGuard.ensureBound(this), 1500L);
+        }
         // 被杀之后让系统尽量把服务重建起来；重建时 onCreate 会再挂一次前台
         return START_STICKY;
     }

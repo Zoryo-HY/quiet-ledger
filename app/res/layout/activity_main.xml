@@ -312,6 +312,7 @@
                 android:visibility="gone">
 
                 <TextView
+                    android:id="@+id/warnTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="通知读取还没授权"
@@ -320,6 +321,7 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/warnBody"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="不开这一项，App 收不到微信和支付宝的付款通知，账就进不来。点这里去打开。"
