@@ -177,6 +177,18 @@
                     android:layout_marginTop="14dp" />
             </LinearLayout>
 
+            <!-- 第二层入口：依据默认收起，点结论或点这里才展开 -->
+            <TextView
+                android:id="@+id/evidenceToggle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="展开依据：分类 · 每日 · 商户 · 数据完整度 ⌄"
+                android:textColor="@color/gold"
+                android:textSize="12sp"
+                android:letterSpacing="0.02"
+                android:paddingTop="18dp"
+                android:paddingBottom="18dp" />
+
             <!-- 分类排行 -->
             <LinearLayout
                 android:id="@+id/cardCat"
@@ -237,8 +249,9 @@
                     android:layout_marginTop="8dp" />
             </LinearLayout>
 
-            <!-- 每日趋势：第一屏放「为什么变」和「花在哪」，趋势往下挪一格 -->
+            <!-- 每日趋势：第二层证据，默认收起 -->
             <LinearLayout
+                android:id="@+id/cardChart"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"

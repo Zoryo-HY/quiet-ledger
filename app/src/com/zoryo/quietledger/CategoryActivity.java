@@ -22,12 +22,14 @@ import java.util.Locale;
 public class CategoryActivity extends BaseActivity {
 
     private TextView monthLabel, total, subtitle, prevMonth, nextMonth;
-    private TextView coverageText;
+    private TextView coverageText, evidenceToggle;
     private android.widget.ScrollView scroll;
-    private LinearLayout insightBox, cardCat, cardMerchant;
+    private LinearLayout insightBox, cardCat, cardMerchant, cardChart;
     private DayChart chart;
     private LinearLayout catList, merchantList, habitCard, weekdayBox, periodBox, smallCard, smallList;
     private LinearLayout fixedCard, fixedList;
+    /** 依据默认收起：第一屏只有月报，点结论或点「展开依据」才看到数据 */
+    private boolean evidenceOpen;
     private int monthOffset;
     private long from, to;
 
@@ -45,7 +47,10 @@ public class CategoryActivity extends BaseActivity {
         insightBox = findViewById(R.id.insightBox);
         cardCat = findViewById(R.id.cardCat);
         cardMerchant = findViewById(R.id.cardMerchant);
+        cardChart = findViewById(R.id.cardChart);
         coverageText = findViewById(R.id.coverageText);
+        evidenceToggle = findViewById(R.id.evidenceToggle);
+        evidenceToggle.setOnClickListener(v -> toggleEvidence());
         chart = findViewById(R.id.chart);
         catList = findViewById(R.id.catList);
         merchantList = findViewById(R.id.merchantList);
@@ -148,6 +153,7 @@ public class CategoryActivity extends BaseActivity {
             addHint(merchantList, "还没有可排的商户。");
             habitCard.setVisibility(View.GONE);
             smallCard.setVisibility(View.GONE);
+            applyEvidenceState();
             return;
         }
 
@@ -172,6 +178,42 @@ public class CategoryActivity extends BaseActivity {
             addMerchantRow(tops.get(i), i == 0);
         }
         if (tops.isEmpty()) addHint(merchantList, "还没有可排的商户。");
+        applyEvidenceState();
+    }
+
+    /**
+     * 依据区的开合。
+     *
+     * <p>默认收起——第一屏只留月报，这是"先结论后证据"的界面形态：
+     * 想知道依据，点结论那句话，或者点下面那行"展开依据"。
+     * 展开时重新跑一遍 refresh，让固定支出、什么时候花这些区块按自己的规则决定显示与否；
+     * 收起时统一 GONE，不再逐个记账谁本来该显示。
+     */
+    private void applyEvidenceState() {
+        // 每次都现取字段，不要在 onCreate 里预先存一份数组——
+        // 那份数组是在 findViewById 还没跑完时建的，固定支出这些会是 null 被静默跳过
+        View[] always = {cardCat, cardChart, cardMerchant, coverageText};
+        // 固定支出 / 什么时候花 / 小额高频有没有内容，由各自的 show 方法判定，这里不去覆盖
+        View[] conditional = {fixedCard, habitCard, smallCard};
+        if (!evidenceOpen) {
+            for (View v : always) if (v != null) v.setVisibility(View.GONE);
+            for (View v : conditional) if (v != null) v.setVisibility(View.GONE);
+            evidenceToggle.setText("展开依据：分类 · 每日 · 商户 · 数据完整度 ⌄");
+            return;
+        }
+        // 展开时必须显式恢复：这几个区块没有自己的显示逻辑，只被这里 GONE 过
+        for (View v : always) if (v != null) v.setVisibility(View.VISIBLE);
+        evidenceToggle.setText("收起依据 ⌃");
+    }
+
+    private void toggleEvidence() {
+        evidenceOpen = !evidenceOpen;
+        if (evidenceOpen) {
+            refresh();
+        } else {
+            applyEvidenceState();
+            scroll.smoothScrollTo(0, 0);
+        }
     }
 
     /**
@@ -406,8 +448,20 @@ public class CategoryActivity extends BaseActivity {
         return box;
     }
 
-    /** 滚到证据区。offset 用窗口坐标算，避免逐层累加 getTop() 出错 */
+    /** 滚到证据区。依据还收着就先展开；展开后等一帧再算坐标，否则拿到的是收起时的位置 */
     private void jumpTo(int target) {
+        boolean needExpand = !evidenceOpen;
+        if (needExpand) {
+            evidenceOpen = true;
+            refresh();
+            scroll.post(() -> scrollToTarget(target));
+        } else {
+            scrollToTarget(target);
+        }
+    }
+
+    /** offset 用窗口坐标算，避免逐层累加 getTop() 出错 */
+    private void scrollToTarget(int target) {
         View v = target == Insight.T_CHANGE ? cardCat
                 : target == Insight.T_WHY ? cardMerchant : coverageText;
         if (v == null) return;
