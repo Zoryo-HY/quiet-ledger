@@ -156,6 +156,48 @@
                     android:textColor="@color/ink2"
                     android:textSize="11sp"
                     android:layout_marginTop="14dp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/line"
+                    android:layout_marginTop="16dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="14dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="后台常驻"
+                            android:textColor="@color/ink"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="通知栏会挂一条状态，用来把进程钉住。关掉它，系统清理后台后可能又收不到通知了。"
+                            android:textColor="@color/ink3"
+                            android:textSize="11sp"
+                            android:lineSpacingExtra="3dp"
+                            android:layout_marginTop="5dp" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/swKeeper"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- ② 数据 -->

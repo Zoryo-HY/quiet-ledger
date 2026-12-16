@@ -2,7 +2,9 @@ package com.zoryo.quietledger;
 
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.LayoutInflater;
@@ -36,6 +38,12 @@ public class MainActivity extends BaseActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+
+        // 先把守夜人拉起来。它越早活下来，系统越不容易把监听绑定收走
+        if (prefs().getBoolean("keeper", true)) {
+            KeeperService.start(this);
+        }
+        askNotificationPermission();
 
         monthLabel = findViewById(R.id.monthLabel);
         prevMonth = findViewById(R.id.prevMonth);
@@ -76,6 +84,9 @@ public class MainActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         applySecure();
+        // 每次回到首页都体检一次。覆盖安装、系统清后台之后，权限勾选还在、
+        // 服务绑定已经丢了，只有主动重绑才救得回来——不然就是永久静默
+        ListenerGuard.ensureBound(this);
         int off = prefs().getInt("month_offset", monthOffset);
         monthOffset = Math.min(0, off);
         refresh();
@@ -83,6 +94,20 @@ public class MainActivity extends BaseActivity {
 
     private void openSettings() {
         startActivity(new Intent(this, SettingsActivity.class));
+    }
+
+    /**
+     * Android 13 起，前台服务那条常驻通知要用户点头才显示。
+     * 就算不给，服务照样能跑、照样能收到通知，只是通知栏看不见它——所以这里失败也不阻断。
+     */
+    private void askNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                == PackageManager.PERMISSION_GRANTED) return;
+        try {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 71);
+        } catch (Throwable ignored) {
+        }
     }
 
     private boolean listenerOn() {

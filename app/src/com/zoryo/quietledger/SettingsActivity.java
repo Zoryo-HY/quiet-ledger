@@ -36,7 +36,7 @@ public class SettingsActivity extends BaseActivity {
 
     private TextView chanBadge, dbInfo, verText, verBadge, btnCheck, lastNotif, todayStat;
     private TextView lastOkText, lastFailText;
-    private Switch swSecure;
+    private Switch swSecure, swKeeper;
     /** 备份口令只在这一小段时间里拿着，写完文件立刻清掉 */
     private String pendingPwd;
 
@@ -48,6 +48,7 @@ public class SettingsActivity extends BaseActivity {
         chanBadge = findViewById(R.id.chanBadge);
         dbInfo = findViewById(R.id.dbInfo);
         swSecure = findViewById(R.id.swSecure);
+        swKeeper = findViewById(R.id.swKeeper);
         verText = findViewById(R.id.verText);
         verBadge = findViewById(R.id.verBadge);
         btnCheck = findViewById(R.id.btnCheck);
@@ -87,6 +88,19 @@ public class SettingsActivity extends BaseActivity {
             applySecure();
             Toast.makeText(this, checked ? "已禁止截屏" : "已允许截屏（反馈完记得开回来）",
                     Toast.LENGTH_SHORT).show();
+        });
+
+        // 常驻开关：开=通知栏挂一条状态把进程钉住；关=省一条通知但随时可能被清掉
+        swKeeper.setChecked(sp.getBoolean("keeper", true));
+        swKeeper.setOnCheckedChangeListener((btn, checked) -> {
+            sp.edit().putBoolean("keeper", checked).apply();
+            if (checked) {
+                KeeperService.start(this);
+                Toast.makeText(this, "已开启后台常驻", Toast.LENGTH_SHORT).show();
+            } else {
+                KeeperService.stop(this);
+                Toast.makeText(this, "已关闭，系统清后台后可能收不到通知", Toast.LENGTH_LONG).show();
+            }
         });
 
         findViewById(R.id.btnExportCsv).setOnClickListener(v -> startExport(true));
@@ -152,6 +166,8 @@ public class SettingsActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         applySecure();
+        // 进设置页也顺手体检一次，让「待连接」有机会自己恢复
+        ListenerGuard.ensureBound(this);
         refresh();
     }
 
@@ -178,10 +194,20 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private void refresh() {
-        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        boolean on = flat != null && flat.contains(getPackageName());
-        chanBadge.setText(on ? "已授权" : "未授权");
-        chanBadge.setTextColor(getColor(on ? R.color.gold : R.color.warn_ink));
+        boolean on = ListenerGuard.granted(this);
+        boolean live = PayListener.isConnected();
+        // 「开关勾上了」和「服务真的在跑」是两件事。覆盖安装或系统清后台之后，
+        // 前者还在、后者已经没了，界面上写「已授权」等于骗人——所以分三态显示。
+        if (!on) {
+            chanBadge.setText("未授权");
+            chanBadge.setTextColor(getColor(R.color.warn_ink));
+        } else if (!live) {
+            chanBadge.setText("已授权·待连接");
+            chanBadge.setTextColor(getColor(R.color.warn_ink));
+        } else {
+            chanBadge.setText("运行中");
+            chanBadge.setTextColor(getColor(R.color.gold));
+        }
 
         int n = Ledger.get(this).total();
         dbInfo.setText(n == 0 ? "还没有任何记录" : "已有 " + n + " 条记录");
@@ -217,8 +243,12 @@ public class SettingsActivity extends BaseActivity {
                     + (why.isEmpty() ? "" : "（" + why + "）"));
         }
 
-        // 授权了却一条通知都没收到，多半是厂商系统把服务停了，这时候该提示去看一眼
-        if (on && lastAny <= 0) {
+        // 「服务没挂上」比「一条没收到」更具体，先说这个
+        if (on && !live) {
+            lastNotif.setText("最后一条通知：" + (lastAny <= 0 ? "还没有" : MainActivity.ago(lastAny))
+                    + "\n权限还在，但系统没把监听服务挂上，正在自动重连。"
+                    + "一直这样就把上面的开关关掉再打开一次");
+        } else if (on && lastAny <= 0) {
             lastNotif.setText("最后一条通知：一条都没收到过。授权了却收不到，"
                     + "通常是被系统「省电策略」停掉了，去电池设置里允许后台运行");
         }

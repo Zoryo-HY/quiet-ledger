@@ -64,6 +64,12 @@ public final class Notify {
     /** 余额、尾号这些片段会干扰金额和商户的提取，先剔掉 */
     private static final Pattern P_BAL = Pattern.compile("(?:可用)?余额[:：]?\\s*[¥￥]?\\s*[0-9,]+(?:\\.[0-9]{1,2})?\\s*元?");
     private static final Pattern P_TAIL = Pattern.compile("(?:尾号|卡号|账号)\\s*[0-9*]{3,}");
+    /**
+     * 通知聚合的前缀。小米、OPPO 这些系统会把同一 App 的多条通知折叠成一条摘要，
+     * 正文变成「[2条]微信支付: 已支付¥299.50」。这个方括号不影响金额，但会混进商户名，
+     * 所以在解析之前统一剥掉。{@code MULTILINE} 是必要的——聚合标签可能出现在第二行。
+     */
+    private static final Pattern P_GROUP = Pattern.compile("^\\[\\s*\\d+\\s*条\\s*\\]\\s*", Pattern.MULTILINE);
 
     /**
      * 收款类的词。这里刻意不收裸的「收款」——付款回执里常写「收款方：某某店」，
@@ -101,15 +107,23 @@ public final class Notify {
         p.raw = body;
         if (body.isEmpty()) return p;
 
+        // 先剥掉聚合摘要的前缀，再进正题：「[2条]微信支付: 已支付¥299.50」
+        body = P_GROUP.matcher(body).replaceAll("").trim();
+        if (body.isEmpty()) return p;
+
         // 银行推送里「余额」「尾号」会抢走金额和商户，先洗一遍再解析
         String text = "银行".equals(s.channel) ? cleanBank(body) : body;
 
         p.cents = amountCents(text);
         p.incoming = containsAny(body, INCOMING);
         // 微信的聊天消息也从 com.tencent.mm 来，这里必须先挡掉，否则自检日志会被聊天刷满
-        if (p.cents <= 0 && !p.incoming && !containsAny(body, PAY_HINT)) return p;
+        if (p.cents <= 0 && !p.incoming && !containsAny(body, PAY_HINT)) {
+            p.reason = "没读到金额，也不像支付文案";
+            return p;
+        }
         // 「余额宝昨日收益 0.12 元」这类不是消费，但它金额正、也在支付宝里，不挡就会被记成支出
         if (containsAny(body, NOT_SPEND) && !containsAny(body, SPEND_ACTION)) {
+            p.reason = "收益/额度类，不算支出";
             return p;
         }
 

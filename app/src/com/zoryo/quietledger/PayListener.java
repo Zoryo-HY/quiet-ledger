@@ -1,6 +1,7 @@
 package com.zoryo.quietledger;
 
 import android.app.Notification;
+import android.content.ComponentName;
 import android.os.Bundle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
@@ -21,6 +22,37 @@ public class PayListener extends NotificationListenerService {
     private static final java.util.concurrent.ExecutorService WORKER =
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
+    /**
+     * 服务当前有没有被系统挂上。
+     *
+     * <p>这个标志是「通知能不能收到」的唯一真相：{@code onListenerConnected} 里置真、
+     * 断开时置假。设置页拿它显示真实状态，{@link ListenerGuard} 拿它决定要不要重绑。
+     * 不能靠「权限勾没勾」代替——那个开关和真实绑定会脱钩。
+     */
+    private static volatile boolean CONNECTED;
+
+    public static boolean isConnected() {
+        return CONNECTED;
+    }
+
+    @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        CONNECTED = true;
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        super.onListenerDisconnected();
+        CONNECTED = false;
+        // 断开之后系统不会自己挂回来，必须主动求一次；不求就是永久静默
+        try {
+            NotificationListenerService.requestRebind(new ComponentName(this, PayListener.class));
+        } catch (Throwable ignored) {
+            // 老系统或厂商阉割了这个调用，只能等下次打开 App 时再试
+        }
+    }
+
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null || sbn.getNotification() == null) return;
@@ -32,12 +64,37 @@ public class PayListener extends NotificationListenerService {
         WORKER.execute(() -> handle(channel, n, postTime));
     }
 
+    /**
+     * 外层兜一层：解析或写库过程中任何意外抛出，都不能把这条队列带崩。
+     * 单线程队列一旦抛未被捕获的异常，线程会重建，正在排队的通知就整批丢掉了。
+     */
     private void handle(String channel, Notification n, long postTime) {
+        try {
+            handleSafely(channel, n, postTime);
+        } catch (Throwable t) {
+            try {
+                Ledger.get(this).logProbe(postTime, channel, 0, "", "", false,
+                        "处理异常：" + t, flatten(n));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void handleSafely(String channel, Notification n, long postTime) {
         String body = flatten(n);
         if (body.isEmpty()) return;
 
         Notify.Parsed p = Notify.parse(new Notify.Snapshot(channel, body, postTime));
-        if (!p.hit) return;
+        if (!p.hit) {
+            // 以前这里直接 return，导致「收到了但没认出来」和「根本没收到」在自检里
+            // 长得一模一样，排查时只能干瞪眼。凡是读到了金额的，都留一行原文。
+            if (p.cents > 0) {
+                Ledger.get(this).logProbe(postTime, channel, p.cents, p.merchant, "",
+                        false, p.reason == null || p.reason.isEmpty() ? "未命中消费规则" : p.reason,
+                        body);
+            }
+            return;
+        }
 
         long ts = postTime;
         if (ts <= 0) ts = System.currentTimeMillis();
